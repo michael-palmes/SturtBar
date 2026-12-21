@@ -28,15 +28,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select newest Xcode
+      - name: Select default Xcode
         run: |
           set -euo pipefail
-          for candidate in /Applications/Xcode_26*.app /Applications/Xcode.app; do
-            if [[ -d "$candidate" ]]; then
-              sudo xcode-select -s "${candidate}/Contents/Developer"
-              break
-            fi
-          done
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           swift --version
 
       - name: Initialise CodeQL
