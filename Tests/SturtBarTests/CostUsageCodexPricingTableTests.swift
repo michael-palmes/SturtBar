@@ -33,7 +33,7 @@ struct CostUsageCodexPricingTableTests {
         "gpt-5.4-pro": Rates(input: 30, output: 180, cacheRead: nil),
         "gpt-5.5": Rates(input: 5, output: 30, cacheRead: 0.5, longContext: (10, 45, 1)),
         "gpt-5.5-pro": Rates(input: 30, output: 180, cacheRead: nil),
-        "gpt-5.6-sol": Rates(input: 4, output: 20, cacheRead: 0.4, longContext: (8, 30, 0.8)),
+        "gpt-5.6-sol": Rates(input: 5, output: 30, cacheRead: 0.5, longContext: (10, 45, 1)),
         "gpt-5.6-terra": Rates(input: 2, output: 12, cacheRead: 0.2, longContext: (4, 18, 0.4)),
         "gpt-5.6-luna": Rates(input: 0.2, output: 1.2, cacheRead: 0.02, longContext: (0.4, 1.8, 0.04)),
         "gpt-6.3-astra": Rates(input: 8, output: 40, cacheRead: 0.4, longContext: (16, 60, 0.8)),
@@ -111,7 +111,7 @@ struct CostUsageCodexPricingTableTests {
             inputTokens: 100_000,
             cachedInputTokens: 0,
             outputTokens: 100_000)
-        #expect(Self.isClose(cost, 0.4 + 2))
+        #expect(Self.isClose(cost, 0.5 + 3))
     }
 
     @Test

@@ -212,10 +212,10 @@ extension CostUsagePricing {
             outputCostPerToken: 1.8e-4,
             cacheReadInputCostPerToken: nil,
             displayLabel: nil),
-        // Per million tokens, from OpenAI's pricing page (cross-checked with models.dev, Sep 2026).
+        // Per million tokens, from OpenAI's pricing page (cross-checked with models.dev, Dec 2026).
         "gpt-5.6-sol": CodexPricing
-            .perMillion(input: 4, output: 20, cacheRead: 0.4)
-            .withLongContext(threshold: 272_000, input: 8, output: 30, cacheRead: 0.8),
+            .perMillion(input: 5, output: 30, cacheRead: 0.5)
+            .withLongContext(threshold: 272_000, input: 10, output: 45, cacheRead: 1),
         "gpt-5.6-terra": CodexPricing
             .perMillion(input: 2, output: 12, cacheRead: 0.2)
             .withLongContext(threshold: 272_000, input: 4, output: 18, cacheRead: 0.4),
