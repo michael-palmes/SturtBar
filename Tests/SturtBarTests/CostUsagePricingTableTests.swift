@@ -19,10 +19,13 @@ struct CostUsagePricingTableTests {
         return [
             "claude-fable-5": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
             "claude-fable-5-1": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25),
+            "claude-fable-5-2": Rates(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2),
             "claude-mythos-5": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
             "claude-mythos-5-1": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25),
+            "claude-mythos-5-2": Rates(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2),
             "claude-opus-5": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5),
             "claude-opus-5-5": Rates(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2),
+            "claude-opus-5-6": Rates(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2),
             "claude-opus-4-8": opus45To48,
             "claude-opus-4-7": opus45To48,
             "claude-opus-4-6": opus45To48,
@@ -31,6 +34,7 @@ struct CostUsagePricingTableTests {
             "claude-opus-4-5-20251101": opus45To48,
             "claude-opus-4-1": opus4,
             "claude-opus-4-20250514": opus4,
+            "claude-sonnet-5-6": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1),
             "claude-sonnet-5-5": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1),
             "claude-sonnet-5": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2),
             "claude-sonnet-4-6": sonnet4,
@@ -65,8 +69,10 @@ struct CostUsagePricingTableTests {
     @Test
     func `current claude models carry no long context tier`() {
         let models = [
-            "claude-fable-5-1", "claude-fable-5", "claude-mythos-5-1", "claude-mythos-5",
-            "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5",
+            "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+            "claude-mythos-5-2", "claude-mythos-5-1", "claude-mythos-5",
+            "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+            "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5",
         ]
         for model in models {
             #expect(CostUsagePricing.claudeTable[model]?.thresholdTokens == nil, "\(model)")
@@ -87,6 +93,30 @@ struct CostUsagePricingTableTests {
         #expect(Self.isClose(cost("claude-opus-5"), 5 + 0.5 + 6.25 + 25))
         #expect(Self.isClose(cost("claude-opus-5-5-20261001"), 4 + 0.2 + 5 + 20))
         #expect(Self.isClose(cost("anthropic.claude-opus-5-5"), 4 + 0.2 + 5 + 20))
+    }
+
+    @Test(arguments: [
+        ("claude-opus-5-6", 37.2),
+        ("claude-sonnet-5-6", 18.6),
+        ("claude-fable-5-2", 74.2),
+        ("claude-mythos-5-2", 74.2),
+    ])
+    func `newest claude models price in every id form`(model: String, expected: Double) {
+        let forms = [
+            model, "\(model)-20261201", "\(model)[1m]", "anthropic.\(model)", "global.anthropic.\(model)",
+            "us.anthropic.\(model)-v1:0",
+        ]
+        for form in forms {
+            let cost = CostUsagePricing.claudeCostUSD(
+                model: form,
+                inputTokens: 1_000_000,
+                cacheReadInputTokens: 1_000_000,
+                cacheCreationInputTokens: 2_000_000,
+                cacheCreationInputTokens1h: 1_000_000,
+                outputTokens: 1_000_000)
+            #expect(Self.isClose(cost, expected), "\(form)")
+            #expect(!CostUsagePricing.isUnlistedModel(form), "\(form)")
+        }
     }
 
     @Test

@@ -20,15 +20,19 @@ struct Rates {
 
 /// Per million tokens. Claude: Anthropic pricing page. Codex: OpenAI pricing page (Sep 2026).
 let claudeRates: [String: Rates] = [
+    "claude-fable-5-2": Rates(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2, fastMultiplier: 2),
     "claude-fable-5-1": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25),
     "claude-fable-5": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
+    "claude-mythos-5-2": Rates(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2, fastMultiplier: 2),
     "claude-mythos-5-1": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25),
     "claude-mythos-5": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
+    "claude-opus-5-6": Rates(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fastMultiplier: 2),
     "claude-opus-5-5": Rates(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fastMultiplier: 2),
     "claude-opus-5": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5, fastMultiplier: 2),
     "claude-opus-4-8": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5, fastMultiplier: 2),
     "claude-opus-4-7": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5),
     "claude-opus-4-6": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5),
+    "claude-sonnet-5-6": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1),
     "claude-sonnet-5-5": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1),
     "claude-sonnet-5": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2),
     "claude-sonnet-4-6": Rates(input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3),
@@ -148,7 +152,7 @@ func claudeRoots() -> [URL] {
 func claudeModelKey(_ raw: String) -> String {
     var model = raw.trimmingCharacters(in: .whitespaces)
     if let tag = model.range(of: #"\[\d+[a-z]\]$"#, options: .regularExpression) { model.removeSubrange(tag) }
-    if model.hasPrefix("anthropic.") { model.removeFirst("anthropic.".count) }
+    if let vendor = model.range(of: #"^([a-z]+\.)?anthropic\."#, options: .regularExpression) { model.removeSubrange(vendor) }
     if let date = model.range(of: #"-\d{8}$"#, options: .regularExpression),
        claudeRates[String(model[..<date.lowerBound])] != nil
     {

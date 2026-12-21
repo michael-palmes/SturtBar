@@ -2,6 +2,10 @@
 
 All notable changes to SturtBar are recorded here.
 
+## Unreleased
+
+- Cost estimates cover Claude Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2 at Anthropic's published rates, including fast mode (twice the standard rate) on Opus 5.6, Fable 5.2 and Mythos 5.2. Turns already in your logs are priced on the next cost scan. Before, these models showed as "no price" unless the models.dev catalogue listed them.
+
 ## 1.4.3
 
 - SturtBar now follows the shared Claude Code CLI sign-in when you switch accounts. It checks on its next refresh, or straight away with ⌘R, by comparing an opaque value derived from the account and organisation IDs in `~/.claude.json` (never names or email addresses, and the file is never written). If the new credentials cannot be read, the previous account's usage is hidden and the menu offers to reconnect.
