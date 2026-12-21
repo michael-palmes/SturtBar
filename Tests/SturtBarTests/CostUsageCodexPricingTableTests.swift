@@ -3,7 +3,7 @@ import Testing
 @testable import SturtBarCore
 
 /// Pins every built-in Codex rate (per million tokens). gpt-5.5 and newer were checked against
-/// OpenAI's pricing page and models.dev in September 2026 (gpt-6 sol and luna in October 2026).
+/// OpenAI's pricing page and models.dev in December 2026.
 struct CostUsageCodexPricingTableTests {
     private struct Rates {
         let input: Double
@@ -36,6 +36,10 @@ struct CostUsageCodexPricingTableTests {
         "gpt-5.6-sol": Rates(input: 4, output: 20, cacheRead: 0.4, longContext: (8, 30, 0.8)),
         "gpt-5.6-terra": Rates(input: 2, output: 12, cacheRead: 0.2, longContext: (4, 18, 0.4)),
         "gpt-5.6-luna": Rates(input: 0.2, output: 1.2, cacheRead: 0.02, longContext: (0.4, 1.8, 0.04)),
+        "gpt-6.3-astra": Rates(input: 8, output: 40, cacheRead: 0.4, longContext: (16, 60, 0.8)),
+        "gpt-6.2-astra": Rates(input: 8, output: 40, cacheRead: 0.4, longContext: (16, 60, 0.8)),
+        "gpt-6.2-sol": Rates(input: 2, output: 10, cacheRead: 0.1, longContext: (4, 15, 0.2)),
+        "gpt-6.1-terra": Rates(input: 1, output: 5, cacheRead: 0.05, longContext: (2, 7.5, 0.1)),
         "gpt-6-astra": Rates(input: 10, output: 50, cacheRead: 1, longContext: (20, 75, 2)),
         "gpt-6.1-sol": Rates(input: 2, output: 10, cacheRead: 0.1, longContext: (4, 15, 0.2)),
         "gpt-6-sol": Rates(input: 2, output: 10, cacheRead: 0.2, longContext: (4, 15, 0.4)),
@@ -72,6 +76,29 @@ struct CostUsageCodexPricingTableTests {
             } else {
                 #expect(pricing?.thresholdTokens == nil, "\(model) threshold")
             }
+        }
+    }
+
+    @Test(arguments: [
+        ("gpt-6.3-astra", 4.8, 68.4),
+        ("gpt-6.2-astra", 4.8, 68.4),
+        ("gpt-6.2-sol", 1.2, 17.1),
+        ("gpt-6.1-terra", 0.6, 8.55),
+    ])
+    func `newest codex models price in every id form`(model: String, short: Double, long: Double) {
+        for form in [model, "openai/\(model)", "\(model)-2026-12-11"] {
+            let shortTurn = CostUsagePricing.codexCostUSD(
+                model: form,
+                inputTokens: 100_000,
+                cachedInputTokens: 0,
+                outputTokens: 100_000)
+            #expect(Self.isClose(shortTurn, short), "\(form)")
+            let longTurn = CostUsagePricing.codexCostUSD(
+                model: form,
+                inputTokens: 1_000_000,
+                cachedInputTokens: 500_000,
+                outputTokens: 1_000_000)
+            #expect(Self.isClose(longTurn, long), "\(form) long")
         }
     }
 

@@ -222,6 +222,18 @@ extension CostUsagePricing {
         "gpt-5.6-luna": CodexPricing
             .perMillion(input: 0.2, output: 1.2, cacheRead: 0.02)
             .withLongContext(threshold: 272_000, input: 0.4, output: 1.8, cacheRead: 0.04),
+        "gpt-6.3-astra": CodexPricing
+            .perMillion(input: 8, output: 40, cacheRead: 0.4)
+            .withLongContext(threshold: 272_000, input: 16, output: 60, cacheRead: 0.8),
+        "gpt-6.2-astra": CodexPricing
+            .perMillion(input: 8, output: 40, cacheRead: 0.4)
+            .withLongContext(threshold: 272_000, input: 16, output: 60, cacheRead: 0.8),
+        "gpt-6.2-sol": CodexPricing
+            .perMillion(input: 2, output: 10, cacheRead: 0.1)
+            .withLongContext(threshold: 272_000, input: 4, output: 15, cacheRead: 0.2),
+        "gpt-6.1-terra": CodexPricing
+            .perMillion(input: 1, output: 5, cacheRead: 0.05)
+            .withLongContext(threshold: 272_000, input: 2, output: 7.5, cacheRead: 0.1),
         "gpt-6-astra": CodexPricing
             .perMillion(input: 10, output: 50, cacheRead: 1)
             .withLongContext(threshold: 272_000, input: 20, output: 75, cacheRead: 2),
