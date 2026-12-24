@@ -128,7 +128,7 @@ struct UsageStorePersistenceTests {
         { _, _ in makeUsageSnapshot(primaryUsedPercent: 42) }
 
         await ts.store.refresh(trigger: .manual)
-        // The debounced save (≥5s) has not fired yet; the flush must write it.
+        // The debounced save has not fired yet; the flush must write it.
         #expect(persistence.loadNow() == nil)
 
         ts.store.flushPersistedStateForTermination()
