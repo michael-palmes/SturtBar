@@ -7,7 +7,7 @@ How to install SturtBar on a fleet, lock its settings with a configuration profi
 - SturtBar locks a setting only while macOS reports the value as forced by a configuration profile. A plain `defaults write` never locks anything.
 - A profile can only turn things off. Forcing `true` sets no limit and turns nothing on, so Codex, update checks and Claude Desktop sessions stay off until the person chooses them.
 - A forced value of the wrong type counts as off. That includes a number: use `<false/>`, not `<integer>0</integer>`.
-- A feature that is forced off behaves as if the person had turned it off, and it stays off. SturtBar stops its reads and requests, and deletes what it stored for it (the table says what).
+- A feature that is forced off behaves as if the person had turned it off, and it stays off. SturtBar stops its reads and requests, and deletes what it stored for it, at the next launch if it is not running. The table says what goes; prices it already fetched stay.
 - The person's own choice is kept. It comes back when the profile goes.
 - SturtBar reads the policy at launch, at each refresh, when Settings opens, and before each update check or install, so a change needs no relaunch. In between, a running app keeps the last policy it read. If the refresh interval is set to manual, that is until the menu next opens or the Mac wakes. If a change does not show, quit and reopen SturtBar.
 
@@ -18,7 +18,7 @@ The preference domain is `com.michaelpalmes.sturtbar`. The same list is in [a JS
 | Key | Type | When forced |
 | --- | --- | --- |
 | `sturtbar.updateChecksEnabled` | boolean | `false` turns off the daily check, Check for Updates and installing from the app, so SturtBar never contacts GitHub. It also skips the first-launch question about update checks, and deletes any update already offered or downloaded. An install already under way when the policy arrives is not stopped |
-| `sturtbar.claudeProviderEnabled` | boolean | `false` turns Claude off: no reads of Claude Code's sign-in, account IDs or session logs, and no requests to `api.anthropic.com`. Saved Claude usage, spend and scan results are deleted |
+| `sturtbar.claudeProviderEnabled` | boolean | `false` turns Claude off: no reads of Claude Code's sign-in, account IDs or session logs, and no requests to `api.anthropic.com`. Saved Claude usage, spend and scan results are deleted, and so is SturtBar's own keychain copy of the sign-in |
 | `sturtbar.codexProviderEnabled` | boolean | `false` turns Codex off: no reads under `~/.codex` and no requests to `chatgpt.com`. Saved Codex usage, spend and scan results are deleted |
 | `sturtbar.costUsageEnabled` | boolean | `false` turns off "Track local token cost" for both providers: no session logs are read and `models.dev` is not contacted. Saved spend and scan results, which include project folder paths, are deleted |
 | `sturtbar.claudeDesktopSessionsEnabled` | boolean | `false` keeps "Include Claude Desktop sessions" off, so nothing under `~/Library/Application Support/Claude` is read. A scan already running is stopped and started again without it. At launch, spend already counted from it goes at the next scan, which runs when the menu opens |
@@ -127,7 +127,8 @@ macOS manages both of these, so SturtBar has no keys for them. We have not teste
 3. In each person's account, delete:
    - `~/Library/Application Support/SturtBar` (last usage, and any staged update)
    - `~/Library/Caches/SturtBar` (spend scan results and prices)
-   - `~/Library/Caches/com.michaelpalmes.sturtbar` (macOS's cache for the app)
+   - `~/Library/Caches/com.michaelpalmes.sturtbar` (1.4.3 and earlier saved a web cache here; later versions delete it and leave the folder)
+   - `~/Library/HTTPStorages/com.michaelpalmes.sturtbar` and `com.michaelpalmes.sturtbar.binarycookies` beside it, if they are there (macOS's own connection records, and cookies from 1.4.3 and earlier)
    - `~/Library/Preferences/com.michaelpalmes.sturtbar.plist` (settings)
    - `~/.sturtbar` (the sign-in helper script)
 4. As that person, delete the keychain items SturtBar made. This removes one at a time, so repeat it until it says the item could not be found:

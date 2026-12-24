@@ -88,9 +88,9 @@ When Claude needs a fresh sign-in, the card offers a sign-in button. Clicking it
 
 The optional Keychain permission fallback is off by default. Enable it only through "Ask for Keychain access when needed" or the menu's access link. The preferred reader keeps using macOS's `security` command independently of that setting. This normally works without a dialog when macOS permits access, but the command has no no-prompt option, so SturtBar cannot guarantee it will never show one.
 
-SturtBar keeps its spend scan results in `~/Library/Caches/SturtBar`: token counts with their dates, models and session IDs, and the paths of the logs they came from, which can include project folder names. Turning off local cost tracking deletes them, and turning off a provider deletes that provider's.
+SturtBar keeps its spend scan results in `~/Library/Caches/SturtBar`: token counts and costs with their dates, models and IDs (session, message and request), the paths of the logs they came from, which can include project folder names, and what SturtBar needs to notice a changed log. Turning off local cost tracking deletes them, and turning off a provider deletes that provider's.
 
-On a managed Mac, an organisation can turn features off with a configuration profile and lock them: updates, Claude, Codex, local cost tracking, Claude Desktop sessions and the `models.dev` fetch. It can also choose how SturtBar reads the Keychain. A profile cannot turn anything on, and SturtBar sends the organisation nothing. The keys are in [SturtBar on managed Macs](docs/mdm.md).
+On a managed Mac, an organisation can turn features off with a configuration profile and lock them: updates, Claude, Codex, local cost tracking, Claude Desktop sessions and the `models.dev` fetch. A feature it turns off is cleared just as if you had switched it off. It can also choose how SturtBar reads the Keychain. A profile cannot turn anything on, and SturtBar sends the organisation nothing. The keys are in [SturtBar on managed Macs](docs/mdm.md).
 
 What it never does: no telemetry, no analytics, no accounts, no tracking. It never writes to Claude Code's credential stores or to anything under `~/.codex`, and secrets are redacted from its logs.
 
