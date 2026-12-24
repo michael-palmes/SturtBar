@@ -203,6 +203,7 @@ func makeTestStore(
     scanner: CostScanner? = nil,
     codexScanner: CostScanner? = nil,
     persistence: StatePersistence? = nil,
+    persistDebounceSeconds: TimeInterval = 3600,
     accountKeyOperation: @escaping @Sendable () async -> String? = { nil },
     codexFetch: @escaping CodexUsageClient.FetchOperation = { throw CodexUsageError.credentialsMissing },
     fetch: @escaping ClaudeUsageClient.FetchOperation) -> TestStore
@@ -225,5 +226,6 @@ func makeTestStore(
         codexScanner: codexScanner ?? makeIdleScanner(),
         persistence: persistence,
         now: { clock.now })
+    store.persistDebounceSeconds = persistDebounceSeconds
     return TestStore(store: store, settings: settings, clock: clock, recorder: recorder)
 }

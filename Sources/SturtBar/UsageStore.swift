@@ -278,9 +278,9 @@ final class UsageStore {
     /// captures its own token at creation and compares it before clearing the slot, so a stale
     /// completed task never nils a newer task's slot.
     @ObservationIgnored private var pendingSaveGeneration: UInt64 = 0
+    @ObservationIgnored var persistDebounceSeconds: TimeInterval = 5
 
     private static let manualCadenceIntervalSeconds: TimeInterval = 60 * 60
-    private static let persistDebounceSeconds: TimeInterval = 5
     private static let log = SturtBarLog.logger("usage-store")
 
     init(
@@ -862,9 +862,10 @@ final class UsageStore {
         self.pendingSaveTask?.cancel()
         self.pendingSaveGeneration &+= 1
         let generation = self.pendingSaveGeneration
+        let delay = self.persistDebounceSeconds
         self.pendingSaveTask = Task(priority: .utility) { [weak self] in
             do {
-                try await Task.sleep(for: .seconds(Self.persistDebounceSeconds))
+                try await Task.sleep(for: .seconds(delay))
             } catch {
                 return // superseded by a newer change, or shutting down
             }
