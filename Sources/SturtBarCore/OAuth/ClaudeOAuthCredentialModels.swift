@@ -62,6 +62,26 @@ public struct ClaudeOAuthCredentials: Sendable {
             subscriptionType: oauth.subscriptionType)
     }
 
+    /// Claude Code's record cut down to what SturtBar uses, in the same shape so `parse` reads it back.
+    static func cachePayload(from data: Data) -> Data? {
+        guard let root = try? JSONDecoder().decode(CachedRoot.self, from: data) else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try? encoder.encode(root)
+    }
+
+    private struct CachedRoot: Codable {
+        let claudeAiOauth: CachedOAuth
+    }
+
+    private struct CachedOAuth: Codable {
+        let accessToken: String
+        let expiresAt: Double?
+        let scopes: [String]?
+        let rateLimitTier: String?
+        let subscriptionType: String?
+    }
+
     private struct Root: Decodable {
         let claudeAiOauth: OAuth?
     }
@@ -176,7 +196,7 @@ public struct ClaudeOAuthCredentialRecord: Sendable {
         self.credentials = credentials
         self.owner = .claudeCLI
         self.source = source
-        self.cacheData = cacheData
+        self.cacheData = ClaudeOAuthCredentials.cachePayload(from: cacheData) ?? Data()
     }
 }
 
