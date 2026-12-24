@@ -72,6 +72,8 @@ What it reads:
 - Codex's sign-in, read-only: `~/.codex/auth.json`, or the `CODEX_HOME` location if you have set one. Its contents are read only while the Codex provider is enabled. SturtBar never writes it, never refreshes Codex tokens, never parses the identity token, and never calls `auth.openai.com`.
 - Codex session logs, read locally for spend estimates only while the Codex provider and cost tracking are both on: scanned under `~/.codex` (`sessions` and `archived_sessions`, or the `CODEX_HOME` location if set), reading the token counts only, not your prompts or replies. Nothing is uploaded.
 
+SturtBar keeps a copy of Claude's access token in its own keychain item, `com.michaelpalmes.sturtbar.cache`, so it asks for Keychain access less often. The copy also holds the token's expiry and scopes, your plan details, and what SturtBar needs to notice an account change: never the refresh token or any MCP server token. Turn Claude off in Settings and SturtBar deletes that copy, wipes the cached snapshot, and stops reading and requesting anything for Claude. Requests never save a web cache or cookies to disk.
+
 Every network call it makes:
 
 - `api.anthropic.com/api/oauth/usage`: reads your usage numbers, authenticated with the OAuth token, on each refresh.
