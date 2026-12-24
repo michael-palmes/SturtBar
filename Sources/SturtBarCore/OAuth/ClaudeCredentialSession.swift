@@ -31,7 +31,6 @@ actor ClaudeCredentialSession {
     private var legacyCache: ClaudeCachedCredential?
     private var pending = false
     private var lastFreshAttempt: Date?
-    /// A file left by a previous account stays excluded in memory after `reset` drops the binding.
     private var retainedExclusion: String?
 
     private var excludedFile: String? {
@@ -51,7 +50,6 @@ actor ClaudeCredentialSession {
         self.generation
     }
 
-    /// Deletes SturtBar's stored copy and starts over, as on a first launch.
     func reset() {
         self.initialise()
         self.retainedExclusion = self.excludedFile

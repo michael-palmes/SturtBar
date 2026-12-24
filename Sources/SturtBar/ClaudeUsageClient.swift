@@ -100,7 +100,6 @@ actor ClaudeUsageClient {
         await self.accountKeyOperation()
     }
 
-    /// Provider-disable path: waits for the cancelled fetch to end first, so it cannot save the copy again.
     func removeStoredCredentials() async {
         while let current = self.inFlight {
             current.task.cancel()

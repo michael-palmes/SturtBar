@@ -1496,7 +1496,6 @@ public enum ClaudeOAuthCredentialsStore {
         KeychainCacheStore.store(key: self.cacheKey, entry: entry)
     }
 
-    /// Earlier versions saved Claude Code's whole record, so every read trims what it finds.
     private static func loadCacheEntry() -> KeychainCacheStore.LoadResult<CacheEntry> {
         let result = KeychainCacheStore.load(key: self.cacheKey, as: CacheEntry.self)
         guard case let .found(entry) = result, !entry.data.isEmpty else { return result }
@@ -1508,7 +1507,6 @@ public enum ClaudeOAuthCredentialsStore {
         return .found(trimmed)
     }
 
-    /// Provider-disable path: unlike `clearCachedToken`, nothing survives, not even the account binding.
     static func removeStoredCopy() {
         self.writeMemoryCache(record: nil, timestamp: nil)
         KeychainCacheStore.clear(key: self.cacheKey)

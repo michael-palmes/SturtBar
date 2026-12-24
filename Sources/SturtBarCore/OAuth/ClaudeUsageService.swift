@@ -172,7 +172,6 @@ public struct ClaudeUsageService: Sendable {
         return await self.session.currentAccountKey()
     }
 
-    /// Deletes SturtBar's stored copy of the sign-in; Claude Code's own stores are never touched.
     public func removeStoredCredentials() async {
         await self.session.reset()
     }

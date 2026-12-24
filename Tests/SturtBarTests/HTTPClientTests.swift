@@ -30,8 +30,6 @@ struct HTTPClientConfigurationTests {
     }
 }
 
-// MARK: - Retired web storage tests
-
 @Suite("HTTPClient retired web storage")
 struct HTTPClientRetiredWebStorageTests {
     private static let bundleIdentifier = "com.example.sturtbar-tests"

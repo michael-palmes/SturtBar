@@ -1,6 +1,5 @@
 import Foundation
 
-/// Bounds for times a server sends, so a nonsense value is never shown, waited on or saved.
 enum ServerTime {
     static let maximumRetryDelay: TimeInterval = 24 * 60 * 60
     static let maximumResetLead: TimeInterval = 366 * 24 * 60 * 60

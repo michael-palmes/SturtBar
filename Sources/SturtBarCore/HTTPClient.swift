@@ -182,7 +182,6 @@ public final class HTTPClient: HTTPTransport, Sendable {
         return configuration
     }
 
-    /// Nothing here uses the shared cache; this keeps system frameworks from writing one either.
     public static func disableSharedDiskCache() {
         URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
     }

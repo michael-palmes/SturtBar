@@ -765,7 +765,6 @@ final class UsageStore {
         self.scheduleResetBoundaryRefreshIfNeeded()
     }
 
-    /// Launch path: clears a copy left by a version that kept it while Claude was off, or by a quit mid-removal.
     func removeClaudeCredentialsIfDisabled() {
         guard !self.settings.claudeProviderEnabled else { return }
         self.removeClaudeCredentials()
