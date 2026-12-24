@@ -274,6 +274,7 @@ final class UsageStore {
     @ObservationIgnored private var costScanTask: Task<Void, Never>?
     @ObservationIgnored private var codexCostScanTask: Task<Void, Never>?
     @ObservationIgnored private var storedScanRemovals: [UsageProviderKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingRescans: Set<UsageProviderKind> = []
     @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
     /// Monotonically-incrementing token used by the save-debounce identity guard: the task
     /// captures its own token at creation and compares it before clearing the slot, so a stale
@@ -720,7 +721,7 @@ final class UsageStore {
         switch (provider, enabled) {
         case (.claude, true):
             Task { await self.refreshClaude(trigger: .manual) }
-            self.kickCostScan(bypassGate: true)
+            self.restartCostScan(.claude)
 
         case (.claude, false):
             self.claudeProviderRevision &+= 1
@@ -749,7 +750,7 @@ final class UsageStore {
 
         case (.codex, true):
             Task { await self.refreshCodex(trigger: .manual) }
-            self.kickCodexCostScan(bypassGate: true)
+            self.restartCostScan(.codex)
 
         case (.codex, false):
             self.codexRefreshTask?.cancel()
@@ -807,8 +808,34 @@ final class UsageStore {
             self.schedulePersist()
             return
         }
-        self.kickCostScan(bypassGate: true)
-        self.kickCodexCostScan(bypassGate: true)
+        self.restartCostScan(.claude)
+        self.restartCostScan(.codex)
+    }
+
+    /// A running scan holds the old settings, so it is cancelled and another follows it.
+    private func restartCostScan(_ provider: UsageProviderKind) {
+        guard self.scansCost(provider) else { return }
+        let running = provider == .claude ? self.costScanTask : self.codexCostScanTask
+        guard let running else {
+            self.kickCostScan(provider)
+            return
+        }
+        self.pendingRescans.insert(provider)
+        running.cancel()
+        let scanner = provider == .claude ? self.scanner : self.codexScanner
+        Task { await scanner.cancelInFlight() }
+    }
+
+    private func kickCostScan(_ provider: UsageProviderKind) {
+        switch provider {
+        case .claude: self.kickCostScan(bypassGate: true)
+        case .codex: self.kickCodexCostScan(bypassGate: true)
+        }
+    }
+
+    private func costScanDidEnd(_ provider: UsageProviderKind) {
+        guard self.pendingRescans.remove(provider) != nil else { return }
+        self.kickCostScan(provider)
     }
 
     private func kickCostScan(bypassGate: Bool) {
@@ -823,7 +850,10 @@ final class UsageStore {
         // The closure itself runs on the MainActor (inherited) — the heavy lifting happens inside
         // the scanner actor at this task's priority.
         self.costScanTask = Task(priority: .utility) {
-            defer { self.costScanTask = nil }
+            defer {
+                self.costScanTask = nil
+                self.costScanDidEnd(.claude)
+            }
             await self.storedScanRemovals[.claude]?.value
             guard self.scansCost(.claude) else {
                 self.costScanState = .idle
@@ -839,7 +869,7 @@ final class UsageStore {
             case let .scanned(snapshot):
                 // Cost-disable race: a 10s+ scan that finishes after the user disables cost usage
                 // must not resurrect the snapshot. Re-check the setting at completion time.
-                guard self.scansCost(.claude) else {
+                guard self.scansCost(.claude), !self.pendingRescans.contains(.claude) else {
                     self.costScanState = .idle
                     return
                 }
@@ -863,7 +893,10 @@ final class UsageStore {
         let scanner = self.codexScanner
         let now = self.now
         self.codexCostScanTask = Task(priority: .utility) {
-            defer { self.codexCostScanTask = nil }
+            defer {
+                self.codexCostScanTask = nil
+                self.costScanDidEnd(.codex)
+            }
             await self.storedScanRemovals[.codex]?.value
             guard self.scansCost(.codex) else {
                 self.codexCostScanState = .idle
@@ -878,7 +911,7 @@ final class UsageStore {
             case let .scanned(snapshot):
                 // Disable race: a scan that finishes after the user turns Codex or cost off must
                 // not resurrect the snapshot. Re-check both gates at completion time.
-                guard self.scansCost(.codex) else {
+                guard self.scansCost(.codex), !self.pendingRescans.contains(.codex) else {
                     self.codexCostScanState = .idle
                     return
                 }

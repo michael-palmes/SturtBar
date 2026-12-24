@@ -481,6 +481,73 @@ struct ManagedUsageStoreTests {
     }
 
     @Test
+    func `forcing Desktop sessions off mid-scan stops that scan and scans again without them`() async {
+        let started = TestLatch()
+        let scannedDesktop = Mutex<[Bool]>([])
+        let scanner = CostScanner(minimumGap: 0, scanOperation: { _, _, _, desktop throws(CancellationError) in
+            scannedDesktop.withLock { $0.append(desktop) }
+            guard desktop else { return makeCostSnapshot(sessionCostUSD: 1) }
+            await started.open()
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+            throw CancellationError()
+        })
+        let managed = FakeManagedSettings()
+        let ts = self.makeWired(suiteName: "sturtbar-managed-desktop-midway", managed: managed, scanner: scanner)
+        ts.settings.claudeDesktopSessionsEnabled = true
+        await started.wait()
+
+        managed.force([.claudeDesktopSessions: .bool(false)])
+        ts.settings.refreshManagedSettings()
+        await self.waitUntil { ts.store.cost?.sessionCostUSD == 1 }
+        #expect(scannedDesktop.withLock { $0 } == [true, false])
+    }
+
+    @Test
+    func `a scan cancelled before it reaches the scanner never starts`() async {
+        let scans = CallCounter()
+        let scanner = CostScanner(minimumGap: 0, scanOperation: { _, _, _, _ in
+            scans.increment()
+            return makeCostSnapshot()
+        })
+        let result = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await scanner.scan(bypassGate: true, historyDays: 30)
+        }.value
+        guard case .cancelled = result else {
+            Issue.record("expected a cancelled scan")
+            return
+        }
+        #expect(scans.total == 0)
+    }
+
+    @Test
+    func `switching spend tracking off and on again during a scan still ends with a fresh one`() async {
+        let started = TestLatch()
+        let scans = CallCounter()
+        let scanner = CostScanner(minimumGap: 0, scanOperation: { _, _, _, _ throws(CancellationError) in
+            scans.increment()
+            guard scans.total == 1 else { return makeCostSnapshot() }
+            await started.open()
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+            throw CancellationError()
+        })
+        let ts = self.makeWired(
+            suiteName: "sturtbar-managed-spend-flip",
+            managed: FakeManagedSettings(),
+            scanner: scanner)
+        await ts.store.refresh(trigger: .manual)
+        await started.wait()
+        ts.settings.costUsageEnabled = false
+        ts.settings.costUsageEnabled = true
+        await self.waitUntil { ts.store.cost != nil }
+        #expect(ts.store.costScanState == .idle)
+    }
+
+    @Test
     func `a scan asked for after a turn-off waits for the deletion`() async {
         let events = Mutex<[String]>([])
         let scanner = CostScanner(
@@ -553,8 +620,8 @@ struct StoredScanRemovalTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let directory = root.appendingPathComponent("cost-usage", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let claude = ["claude-v5.json", "claude-v4.json"]
-        let codex = ["codex-v2.json", "codex-v1.json"]
+        let claude = ["claude-v5.json", "claude-v4.json", ".tmp-claude-1.json", ".tmp-\(UUID().uuidString).json"]
+        let codex = ["codex-v2.json", "codex-v1.json", ".tmp-codex-1.json"]
         for name in claude + codex {
             try Data("{}".utf8).write(to: directory.appendingPathComponent(name))
         }

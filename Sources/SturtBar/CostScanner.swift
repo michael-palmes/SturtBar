@@ -109,6 +109,8 @@ actor CostScanner {
         fetchesPricing: Bool = true,
         now: Date = Date()) async -> CostScanResult
     {
+        // A turn-off can overtake a scan still on its way here.
+        guard !Task.isCancelled else { return .cancelled }
         if let inFlight = self.inFlight {
             return await inFlight.value
         }
