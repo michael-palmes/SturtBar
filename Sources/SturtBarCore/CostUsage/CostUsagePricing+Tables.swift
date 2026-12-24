@@ -6,10 +6,13 @@ extension CostUsagePricing {
     static let claudeTable: [String: ClaudePricing] = {
         let fable5 = ClaudePricing.perMillion(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1)
         let fable51 = ClaudePricing.perMillion(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25)
+        let fable52 = ClaudePricing.perMillion(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2)
         let opus5 = ClaudePricing.perMillion(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5)
         let opus55 = ClaudePricing.perMillion(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2)
+        let opus56 = ClaudePricing.perMillion(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2)
         let opus45To48 = ClaudePricing.perMillion(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5)
         let opus4 = ClaudePricing.perMillion(input: 15, output: 75, cacheWrite: 18.75, cacheRead: 1.5)
+        let sonnet56 = ClaudePricing.perMillion(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1)
         let sonnet55 = ClaudePricing.perMillion(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1)
         let sonnet5 = ClaudePricing.perMillion(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2)
         let sonnet46 = ClaudePricing.perMillion(input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3)
@@ -26,10 +29,13 @@ extension CostUsagePricing {
         return [
             "claude-fable-5": fable5,
             "claude-fable-5-1": fable51,
+            "claude-fable-5-2": fable52,
             "claude-mythos-5": fable5,
             "claude-mythos-5-1": fable51,
+            "claude-mythos-5-2": fable52,
             "claude-opus-5": opus5,
             "claude-opus-5-5": opus55,
+            "claude-opus-5-6": opus56,
             "claude-opus-4-8": opus45To48,
             "claude-opus-4-7": opus45To48,
             "claude-opus-4-6": opus45To48,
@@ -38,6 +44,7 @@ extension CostUsagePricing {
             "claude-opus-4-5-20251101": opus45To48,
             "claude-opus-4-1": opus4,
             "claude-opus-4-20250514": opus4,
+            "claude-sonnet-5-6": sonnet56,
             "claude-sonnet-5-5": sonnet55,
             "claude-sonnet-5": sonnet5,
             "claude-sonnet-4-6": sonnet46,
@@ -52,8 +59,11 @@ extension CostUsagePricing {
 
     /// Fast mode (`usage.speed == "fast"`) as a multiple of the standard rates.
     static let claudeFastMultiplier: [String: Double] = [
+        "claude-fable-5-2": 2,
+        "claude-mythos-5-2": 2,
         "claude-opus-5": 2,
         "claude-opus-5-5": 2,
+        "claude-opus-5-6": 2,
         "claude-opus-4-8": 2,
     ]
 
@@ -202,16 +212,28 @@ extension CostUsagePricing {
             outputCostPerToken: 1.8e-4,
             cacheReadInputCostPerToken: nil,
             displayLabel: nil),
-        // Per million tokens, from OpenAI's pricing page (cross-checked with models.dev, Sep 2026).
+        // Per million tokens, from OpenAI's pricing page (cross-checked with models.dev, Dec 2026).
         "gpt-5.6-sol": CodexPricing
-            .perMillion(input: 4, output: 20, cacheRead: 0.4)
-            .withLongContext(threshold: 272_000, input: 8, output: 30, cacheRead: 0.8),
+            .perMillion(input: 5, output: 30, cacheRead: 0.5)
+            .withLongContext(threshold: 272_000, input: 10, output: 45, cacheRead: 1),
         "gpt-5.6-terra": CodexPricing
             .perMillion(input: 2, output: 12, cacheRead: 0.2)
             .withLongContext(threshold: 272_000, input: 4, output: 18, cacheRead: 0.4),
         "gpt-5.6-luna": CodexPricing
             .perMillion(input: 0.2, output: 1.2, cacheRead: 0.02)
             .withLongContext(threshold: 272_000, input: 0.4, output: 1.8, cacheRead: 0.04),
+        "gpt-6.3-astra": CodexPricing
+            .perMillion(input: 8, output: 40, cacheRead: 0.4)
+            .withLongContext(threshold: 272_000, input: 16, output: 60, cacheRead: 0.8),
+        "gpt-6.2-astra": CodexPricing
+            .perMillion(input: 8, output: 40, cacheRead: 0.4)
+            .withLongContext(threshold: 272_000, input: 16, output: 60, cacheRead: 0.8),
+        "gpt-6.2-sol": CodexPricing
+            .perMillion(input: 2, output: 10, cacheRead: 0.1)
+            .withLongContext(threshold: 272_000, input: 4, output: 15, cacheRead: 0.2),
+        "gpt-6.1-terra": CodexPricing
+            .perMillion(input: 1, output: 5, cacheRead: 0.05)
+            .withLongContext(threshold: 272_000, input: 2, output: 7.5, cacheRead: 0.1),
         "gpt-6-astra": CodexPricing
             .perMillion(input: 10, output: 50, cacheRead: 1)
             .withLongContext(threshold: 272_000, input: 20, output: 75, cacheRead: 2),
