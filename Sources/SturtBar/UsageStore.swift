@@ -425,6 +425,7 @@ final class UsageStore {
             if trigger != .manual { return }
         }
 
+        guard self.settings.claudeProviderEnabled else { return }
         guard self.shouldAttempt(trigger: trigger) else { return }
 
         // Self-clearing slot: the defer runs inside the task closure (MainActor), so the slot is

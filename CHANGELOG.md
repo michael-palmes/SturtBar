@@ -10,7 +10,7 @@ All notable changes to SturtBar are recorded here.
 - Organisations can lock SturtBar's settings with a configuration profile. A profile can force off updates, Claude, Codex, local cost tracking, Claude Desktop sessions and the models.dev price fetch, and can choose the Keychain reader. Locked rows in Settings say "Managed by your organisation". The keys, a sample profile and a schema are in `docs/mdm.md`.
 - Turning off local cost tracking, or a provider, now deletes the scan results SturtBar kept for it, which include project folder paths. If it is already off, they are deleted the next time SturtBar starts. Turning it back on reads your logs again from the start.
 - Changing a cost setting during a scan, such as turning Claude Desktop sessions off, now stops that scan and starts another with the new setting. Before, the running scan carried on with the old one.
-- Switching Codex off during a refresh can no longer let a queued ⌘R send one more request.
+- Switching a provider off during a refresh can no longer let a queued ⌘R send one more request.
 - Switching update checks off during a download no longer leaves the menu stuck on "Downloading Update…".
 
 ## 1.4.3

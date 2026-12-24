@@ -407,6 +407,35 @@ struct ManagedUsageStoreTests {
     }
 
     @Test
+    func `a manual refresh queued behind a Claude fetch does not run once Claude is forced off`() async {
+        let managed = FakeManagedSettings()
+        let started = TestLatch()
+        let release = TestLatch()
+        let ts = makeTestStore(suiteName: "sturtbar-managed-claude-queued", managed: managed, fetch: { _, _ in
+            await started.open()
+            await release.wait()
+            return makeUsageSnapshot()
+        })
+        ts.settings.onProviderEnabledChange = { [weak store = ts.store] provider, enabled in
+            store?.providerEnabledDidChange(provider, enabled: enabled)
+        }
+        let running = Task { await ts.store.refresh(trigger: .manual) }
+        await started.wait()
+        let queued = Task { await ts.store.refresh(trigger: .manual) }
+        for _ in 0..<200 {
+            await Task.yield()
+        }
+
+        managed.force([.claudeProvider: .bool(false)])
+        ts.settings.refreshManagedSettings()
+        await release.open()
+        await running.value
+        await queued.value
+        #expect(await ts.recorder.fetchCount == 1)
+        #expect(ts.store.usage == nil)
+    }
+
+    @Test
     func `a lifted policy brings the provider back without prompt rights`() async {
         let managed = FakeManagedSettings([.claudeProvider: .bool(false)])
         let ts = self.makeWired(suiteName: "sturtbar-managed-lifted", managed: managed)
