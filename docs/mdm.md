@@ -7,7 +7,7 @@ How to install SturtBar on a fleet, lock its settings with a configuration profi
 - SturtBar locks a setting only while macOS reports the value as forced by a configuration profile. A plain `defaults write` never locks anything.
 - A profile can only turn things off. Forcing `true` sets no limit and turns nothing on, so Codex, update checks and Claude Desktop sessions stay off until the person chooses them.
 - A forced value of the wrong type counts as off. That includes a number: use `<false/>`, not `<integer>0</integer>`.
-- A feature that is forced off behaves as if the person had turned it off, and it stays off. SturtBar stops its reads and requests, and deletes what it stored for it, at the next launch if it is not running. The table says what goes; prices it already fetched stay.
+- A feature that is forced off behaves as if the person had turned it off, and it stays off. SturtBar stops its reads and requests, and deletes what it stored for it, at the next launch if it is not running. The table says what goes; prices it already fetched stay. A price request, a manual update check or an update install already under way when the policy arrives is not cancelled and may finish.
 - The person's own choice is kept. It comes back when the profile goes.
 - SturtBar reads the policy at launch, at each refresh, when Settings opens, and before each update check or install, so a change needs no relaunch. In between, a running app keeps the last policy it read. If the refresh interval is set to manual, that is until the menu next opens or the Mac wakes. If a change does not show, quit and reopen SturtBar.
 
@@ -53,7 +53,7 @@ If your MDM takes custom settings for a preference domain, use `com.michaelpalme
 
 ## Keychain reader
 
-Claude Code may keep its sign-in in the login keychain, in an item named `Claude Code-credentials`. SturtBar reads that item only when `~/.claude/.credentials.json` does not give it a sign-in. There are two readers:
+Claude Code may keep its sign-in in the login keychain, in an item named `Claude Code-credentials`. SturtBar reads the sign-in from that item only when `~/.claude/.credentials.json` does not give it a current one. It also checks the item's dates to notice a new sign-in. There are two readers:
 
 - `securityCLIExperimental` is the default. SturtBar runs macOS's own `/usr/bin/security` command to read the item. Security tools that watch for that command will see it.
 - `securityFramework` reads the item inside SturtBar through Apple's Security framework. SturtBar never runs the `security` command.
