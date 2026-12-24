@@ -541,8 +541,10 @@ protocol ModelsDevHTTPTransport: Sendable {
 }
 
 struct URLSessionModelsDevTransport: ModelsDevHTTPTransport {
+    static let session = URLSession(configuration: HTTPClient.defaultConfiguration())
+
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        try await URLSession.shared.data(for: request)
+        try await Self.session.data(for: request)
     }
 }
 

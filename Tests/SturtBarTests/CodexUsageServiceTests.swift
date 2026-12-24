@@ -151,6 +151,18 @@ struct CodexUsageMappingTests {
         #expect(snap.loginMethod == nil)
     }
 
+    @Test(arguments: ["1e300", "253402300799"])
+    func `impossible reset timestamps map to nil resetsAt`(resetAt: String) throws {
+        let json = """
+        { "rate_limit": { "primary_window":
+          { "used_percent": 1, "reset_at": \(resetAt), "limit_window_seconds": 18000 } } }
+        """
+        let snap = try CodexUsageService._mapUsageForTesting(Data(json.utf8), now: self.now)
+        #expect(snap.primary.usedPercent == 1)
+        #expect(snap.primary.resetsAt == nil)
+        #expect(snap.primary.resetDescription == nil)
+    }
+
     @Test
     func `non-positive reset timestamps map to nil resetsAt`() throws {
         let json = """

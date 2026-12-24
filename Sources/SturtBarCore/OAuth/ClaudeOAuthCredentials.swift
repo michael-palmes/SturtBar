@@ -188,7 +188,7 @@ public enum ClaudeOAuthCredentialsStore {
                 var expiredRecord: ClaudeOAuthCredentialRecord?
                 var credentialsFileMissing = false
 
-                switch KeychainCacheStore.load(key: ClaudeOAuthCredentialsStore.cacheKey, as: CacheEntry.self) {
+                switch ClaudeOAuthCredentialsStore.loadCacheEntry() {
                 case let .found(entry):
                     if entry.binding?.invalidated == true { break }
                     if entry.binding != nil, entry.data.isEmpty { break }
@@ -346,12 +346,10 @@ public enum ClaudeOAuthCredentialsStore {
                         owner: cachedRecord.owner,
                         source: .memoryCache)
                 }
-                if case let .found(entry) = KeychainCacheStore.load(
-                    key: ClaudeOAuthCredentialsStore.cacheKey,
-                    as: CacheEntry.self),
-                    entry.binding?.invalidated != true,
-                    let creds = try? ClaudeOAuthCredentials.parse(data: entry.data),
-                    !creds.isExpired
+                if case let .found(entry) = ClaudeOAuthCredentialsStore.loadCacheEntry(),
+                   entry.binding?.invalidated != true,
+                   let creds = try? ClaudeOAuthCredentials.parse(data: entry.data),
+                   !creds.isExpired
                 {
                     return ClaudeOAuthCredentialRecord(
                         credentials: creds,
@@ -465,10 +463,7 @@ public enum ClaudeOAuthCredentialsStore {
                 if let current {
                     if let modifiedAtMs = current.modifiedAtMs {
                         let modifiedAt = Date(timeIntervalSince1970: TimeInterval(Double(modifiedAtMs) / 1000.0))
-                        switch KeychainCacheStore.load(
-                            key: ClaudeOAuthCredentialsStore.cacheKey,
-                            as: CacheEntry.self)
-                        {
+                        switch ClaudeOAuthCredentialsStore.loadCacheEntry() {
                         case let .found(entry):
                             if entry.storedAt < modifiedAt {
                                 shouldClearKeychainCache = true
@@ -523,7 +518,7 @@ public enum ClaudeOAuthCredentialsStore {
                     return true
                 }
 
-                switch KeychainCacheStore.load(key: ClaudeOAuthCredentialsStore.cacheKey, as: CacheEntry.self) {
+                switch ClaudeOAuthCredentialsStore.loadCacheEntry() {
                 case let .found(entry):
                     if entry.binding?.invalidated == true { break }
                     if let creds = try? ClaudeOAuthCredentials.parse(data: entry.data), counts(creds) {
@@ -1496,12 +1491,31 @@ public enum ClaudeOAuthCredentialsStore {
     #endif
 
     private static func saveToCacheKeychain(_ data: Data, owner: ClaudeOAuthCredentialOwner? = nil) {
-        let entry = CacheEntry(data: data, storedAt: Date(), owner: owner)
+        guard let payload = ClaudeOAuthCredentials.cachePayload(from: data) else { return }
+        let entry = CacheEntry(data: payload, storedAt: Date(), owner: owner)
         KeychainCacheStore.store(key: self.cacheKey, entry: entry)
     }
 
+    private static func loadCacheEntry() -> KeychainCacheStore.LoadResult<CacheEntry> {
+        let result = KeychainCacheStore.load(key: self.cacheKey, as: CacheEntry.self)
+        guard case let .found(entry) = result, !entry.data.isEmpty else { return result }
+        let payload = ClaudeOAuthCredentials.cachePayload(from: entry.data) ?? Data()
+        guard payload != entry.data else { return result }
+        var trimmed = CacheEntry(data: payload, storedAt: entry.storedAt, owner: entry.owner)
+        trimmed.binding = entry.binding
+        KeychainCacheStore.store(key: self.cacheKey, entry: trimmed)
+        return .found(trimmed)
+    }
+
+    static func removeStoredCopy() {
+        self.writeMemoryCache(record: nil, timestamp: nil)
+        KeychainCacheStore.clear(key: self.cacheKey)
+        self.saveFileFingerprint(nil)
+        self.saveClaudeKeychainFingerprint(nil)
+    }
+
     private static func clearCachedToken() {
-        switch KeychainCacheStore.load(key: self.cacheKey, as: CacheEntry.self) {
+        switch self.loadCacheEntry() {
         case let .found(entry) where entry.binding != nil:
             guard !entry.data.isEmpty else { return }
             var cleared = CacheEntry(data: Data(), storedAt: entry.storedAt, owner: entry.owner)
@@ -1687,7 +1701,7 @@ public enum ClaudeOAuthCredentialsStore {
     }
 
     static func sessionCache() -> ClaudeCachedCredential? {
-        guard case let .found(entry) = KeychainCacheStore.load(key: self.cacheKey, as: CacheEntry.self) else {
+        guard case let .found(entry) = self.loadCacheEntry() else {
             return nil
         }
         return ClaudeCachedCredential(binding: entry.binding, storedAt: entry.storedAt)
@@ -1695,7 +1709,7 @@ public enum ClaudeOAuthCredentialsStore {
 
     static func bindCache(_ binding: ClaudeCredentialBinding) {
         var entry: CacheEntry
-        switch KeychainCacheStore.load(key: self.cacheKey, as: CacheEntry.self) {
+        switch self.loadCacheEntry() {
         case let .found(cached): entry = cached
         case .missing, .invalid:
             guard binding.invalidated else { return }
