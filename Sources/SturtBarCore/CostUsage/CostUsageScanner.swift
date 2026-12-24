@@ -53,6 +53,7 @@ enum CostUsageScanner {
     struct ClaudeParseResult {
         let rows: [ClaudeUsageRow]
         let parsedBytes: Int64
+        let validForLaterWindows: Bool
     }
 
     enum ClaudePathRole: String, Codable, Equatable {
@@ -62,7 +63,7 @@ enum CostUsageScanner {
 
     struct ClaudeUsageRow: Codable, Equatable {
         let dayKey: String
-        let model: String
+        var model: String
         let sessionId: String?
         let messageId: String?
         let requestId: String?
@@ -74,8 +75,8 @@ enum CostUsageScanner {
         let cacheCreate: Int
         let cacheCreate1h: Int?
         let output: Int
-        let costNanos: Int
-        let costPriced: Bool?
+        var costNanos: Int
+        var costPriced: Bool?
         var isFast: Bool?
     }
 

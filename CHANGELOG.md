@@ -7,6 +7,8 @@ All notable changes to SturtBar are recorded here.
 - Cost estimates cover Claude Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2 at Anthropic's published rates, including fast mode (twice the standard rate) on Opus 5.6, Fable 5.2 and Mythos 5.2. Turns already in your logs are priced on the next cost scan. Before, these models showed as "no price" unless the models.dev catalogue listed them.
 - Cost estimates cover Codex gpt-6.3-astra, gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra at OpenAI's published rates, including the long-context rate above 272K input tokens. Before, they were priced only from the models.dev catalogue, at base rates.
 - Codex gpt-5.6-sol is priced at OpenAI's regular rates again, now that its promotional price has ended. The regular rates apply to every date, so turns from the promotion (21 August to about the end of November) read 25% high on input and 50% high on output for as long as they stay in your history window, which you can set to up to 365 days.
+- The first cost scan of the day now reads only new or changed Claude and Codex logs, instead of rereading every log in the window. Totals are unchanged. Expect one last full reread when the date first changes after updating.
+- A Claude log rewritten in place is now noticed and read again in full on the next scan, instead of showing wrong totals until the next day.
 
 ## 1.4.3
 

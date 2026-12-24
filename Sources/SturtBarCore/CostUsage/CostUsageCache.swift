@@ -75,7 +75,7 @@ enum CostUsageCacheIO {
         }
 
         var cache = cache
-        cache.timeZoneIdentifier = TimeZone.current.identifier
+        cache.timeZoneIdentifier = cache.timeZoneIdentifier ?? TimeZone.current.identifier
         let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString).json", isDirectory: false)
         let data = (try? JSONEncoder().encode(cache)) ?? Data()
         do {
@@ -117,4 +117,6 @@ struct CostUsageFileUsage: Codable, Equatable {
     var claudeRows: [CostUsageScanner.ClaudeUsageRow]?
     /// File-system identity; a change means the file was replaced, not appended to.
     var fileIdentifier: UInt64?
+    var validForLaterWindows: Bool?
+    var parsedTailDigest: UInt64?
 }

@@ -48,7 +48,8 @@ extension CostUsageScanner {
     static func parseCodexFile(
         fileURL: URL,
         range: CostUsageDayRange,
-        checkCancellation: CancellationCheck? = nil) throws -> [String: [String: [Int]]]
+        checkCancellation: CancellationCheck? = nil) throws
+        -> (days: [String: [String: [Int]]], validForLaterWindows: Bool)
     {
         func totals(_ value: Any?) -> (input: Int, cached: Int, output: Int)? {
             guard let dict = value as? [String: Any] else { return nil }
@@ -61,15 +62,16 @@ extension CostUsageScanner {
         }
 
         var days: [String: [String: [Int]]] = [:]
+        var validForLaterWindows = true
         var currentModel: String?
         var previousTotal: (input: Int, cached: Int, output: Int)?
 
         func add(dayKey: String, model: String, input: Int, cached: Int, output: Int) {
-            guard CostUsageDayRange.isInRange(
-                dayKey: dayKey,
-                since: range.scanSinceKey,
-                until: range.scanUntilKey)
-            else { return }
+            guard dayKey >= range.scanSinceKey else { return }
+            guard dayKey <= range.scanUntilKey else {
+                validForLaterWindows = false
+                return
+            }
             let normModel = CostUsagePricing.normalizeCodexModel(model)
             var dayModels = days[dayKey] ?? [:]
             var packed = dayModels[normModel] ?? Array(repeating: 0, count: CodexSlot.count)
@@ -163,10 +165,10 @@ extension CostUsageScanner {
             throw CancellationError()
         } catch {
             // Best-effort: a read/parse failure yields no rows for this file.
-            return [:]
+            return ([:], false)
         }
 
-        return days
+        return (days, validForLaterWindows)
     }
 
     // MARK: - Scan
@@ -175,19 +177,19 @@ extension CostUsageScanner {
         var cache: CostUsageCache
         var touched: Set<String>
         let range: CostUsageDayRange
-        let forceFullScan: Bool
+        let window: CacheWindow
         let checkCancellation: CancellationCheck?
 
         init(
             cache: CostUsageCache,
             range: CostUsageDayRange,
-            forceFullScan: Bool,
+            window: CacheWindow,
             checkCancellation: CancellationCheck?)
         {
             self.cache = cache
             self.touched = []
             self.range = range
-            self.forceFullScan = forceFullScan
+            self.window = window
             self.checkCancellation = checkCancellation
         }
     }
@@ -205,29 +207,29 @@ extension CostUsageScanner {
         url: URL,
         size: Int64,
         mtimeMs: Int64,
+        fileIdentifier: UInt64?,
         state: CodexScanState) throws
     {
         try state.checkCancellation?()
         let path = url.path
         state.touched.insert(path)
 
-        if let cached = state.cache.files[path],
-           cached.mtimeUnixMs == mtimeMs,
-           cached.size == size,
-           !state.forceFullScan
-        {
-            return
-        }
+        let cachedFile = Self.reusableEntry(
+            state.cache.files[path],
+            fileIdentifier: fileIdentifier,
+            window: state.window)
+        if let cached = cachedFile, cached.mtimeUnixMs == mtimeMs, cached.size == size { return }
 
-        let days = try Self.parseCodexFile(
+        let parsed = try Self.parseCodexFile(
             fileURL: url,
             range: state.range,
             checkCancellation: state.checkCancellation)
-        state.cache.files[path] = Self.makeFileUsage(
+        state.cache.files[path] = CostUsageFileUsage(
             mtimeUnixMs: mtimeMs,
             size: size,
-            days: days,
-            parsedBytes: nil)
+            days: parsed.days,
+            fileIdentifier: fileIdentifier,
+            validForLaterWindows: parsed.validForLaterWindows ? true : nil)
     }
 
     private static func scanCodexRoot(root: URL, state: CodexScanState) throws {
@@ -239,6 +241,7 @@ extension CostUsageScanner {
             .isRegularFileKey,
             .contentModificationDateKey,
             .fileSizeKey,
+            .fileIdentifierKey,
         ]
         guard let enumerator = FileManager.default.enumerator(
             at: root,
@@ -258,7 +261,12 @@ extension CostUsageScanner {
             if size <= 0 { continue }
             let mtimeMs = Int64((values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000)
             if let mtimeSkipCutoffMs, mtimeMs < mtimeSkipCutoffMs { continue }
-            try Self.processCodexFile(url: url, size: size, mtimeMs: mtimeMs, state: state)
+            try Self.processCodexFile(
+                url: url,
+                size: size,
+                mtimeMs: mtimeMs,
+                fileIdentifier: values.fileIdentifier,
+                state: state)
         }
     }
 
@@ -267,7 +275,8 @@ extension CostUsageScanner {
         var days: [String: [String: [Int]]] = [:]
         for usage in cache.files.values {
             for (day, models) in usage.days {
-                for (model, packed) in models {
+                for (savedModel, packed) in models {
+                    let model = CostUsagePricing.normalizeCodexModel(savedModel)
                     var dayModels = days[day] ?? [:]
                     var merged = dayModels[model] ?? Array(repeating: 0, count: CodexSlot.count)
                     for slot in 0..<CodexSlot.count {
@@ -289,12 +298,12 @@ extension CostUsageScanner {
     {
         var cache = CostUsageCacheIO.load(cacheRoot: options.cacheRoot, provider: .codex)
         let loadedCache = cache
+        cache.timeZoneIdentifier = TimeZone.current.identifier
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 
         let refreshMs = Int64(max(0, options.refreshMinIntervalSeconds) * 1000)
-        let windowExpanded = Self.requestedWindowExpandsCache(range: range, cache: cache)
-        let shouldRefresh = options.forceRescan
-            || windowExpanded
+        let window = options.forceRescan ? .needsFullScan : Self.cacheWindow(range: range, cache: cache)
+        let shouldRefresh = window != .unchanged
             || refreshMs == 0
             || cache.lastScanUnixMs == 0
             || nowMs - cache.lastScanUnixMs > refreshMs
@@ -305,11 +314,16 @@ extension CostUsageScanner {
         if shouldRefresh {
             try checkCancellation?()
             if options.forceRescan { cache = CostUsageCache() }
+            if window == .movedForward {
+                for (path, file) in cache.files {
+                    cache.files[path]?.days = file.days.filter { $0.key >= range.scanSinceKey }
+                }
+            }
 
             let state = CodexScanState(
                 cache: cache,
                 range: range,
-                forceFullScan: options.forceRescan || windowExpanded,
+                window: window,
                 checkCancellation: checkCancellation)
 
             for root in self.defaultCodexSessionsRoots(options: options) {

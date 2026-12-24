@@ -130,6 +130,18 @@ struct CostUsageCacheTests {
         #expect(CostUsageCacheIO.load(cacheRoot: root).lastScanUnixMs == 0)
     }
 
+    @Test
+    func `a cache whose scan began in another time zone is discarded`() throws {
+        let root = try self.makeTemporaryCacheRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var cache = CostUsageCache()
+        cache.lastScanUnixMs = 42
+        cache.timeZoneIdentifier = TimeZone.current.identifier == "Pacific/Chatham" ? "Asia/Kolkata" : "Pacific/Chatham"
+        CostUsageCacheIO.save(cache: cache, cacheRoot: root)
+
+        #expect(CostUsageCacheIO.load(cacheRoot: root).lastScanUnixMs == 0)
+    }
+
     private func makeTemporaryCacheRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("sturtbar-cost-cache-\(UUID().uuidString)", isDirectory: true)
