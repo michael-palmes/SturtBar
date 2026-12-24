@@ -29,6 +29,52 @@ actor TestLatch {
     }
 }
 
+/// Polls until the condition holds; bounded so a condition that never holds fails instead of hanging.
+@MainActor
+func eventually(
+    within limit: Duration = .seconds(30),
+    every interval: Duration = .milliseconds(5),
+    _ condition: () -> Bool) async -> Bool
+{
+    let deadline = ContinuousClock.now + limit
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
+        try? await Task.sleep(for: interval)
+    }
+    return true
+}
+
+// MARK: - HeldSave
+
+/// Save gate that holds the first background write in flight until `finish()`; later writes pass.
+final class HeldSave: Sendable {
+    private enum Phase { case idle, held, finished }
+
+    private let phase = Mutex(Phase.idle)
+    private let release = TestLatch()
+
+    var isHeld: Bool {
+        self.phase.withLock { $0 == .held }
+    }
+
+    func gate(_ write: () -> Void) async {
+        let isFirst = self.phase.withLock { phase in
+            guard phase == .idle else { return false }
+            phase = .held
+            return true
+        }
+        if isFirst { await self.release.wait() }
+        write()
+        if isFirst { self.phase.withLock { $0 = .finished } }
+    }
+
+    @MainActor
+    func finish() async -> Bool {
+        await self.release.open()
+        return await eventually { self.phase.withLock { $0 == .finished } }
+    }
+}
+
 // MARK: - TestClock
 
 /// Injectable wall clock for min-gap / backoff / staleness tests.

@@ -41,6 +41,70 @@ struct UsageStoreAccountSwitchTests {
         ts.store.shutdown()
     }
 
+    @Test
+    func `an older save in flight cannot overwrite the new account`() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let held = HeldSave()
+        let persistence = StatePersistence(directory: directory, saveGate: held.gate)
+        let ts = self.makeSwitchingStore(persistence: persistence, persistDebounceSeconds: 0.01)
+
+        await ts.store.refresh(trigger: .manual)
+        try #require(await eventually { held.isHeld })
+        ts.store.persistDebounceSeconds = 3600
+        await ts.store.refresh(trigger: .manual)
+        #expect(persistence.loadNow()?.claudeAccountKey == "b")
+        #expect(await held.finish())
+
+        let state = try #require(persistence.loadNow())
+        #expect(state.claudeAccountKey == "b")
+        #expect(state.usage == nil)
+    }
+
+    @Test
+    func `quitting while the account switch is being saved keeps the switch`() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let held = HeldSave()
+        let persistence = StatePersistence(directory: directory, saveGate: held.gate)
+        persistence.saveNow(StatePersistence.State(
+            usage: makeUsageSnapshot(primaryUsedPercent: 80), cost: nil, claudeAccountKey: "a", savedAt: Date()))
+        let ts = self.makeSwitchingStore(persistence: persistence)
+
+        await ts.store.refresh(trigger: .manual)
+        let store = ts.store
+        let switching = Task { await store.refresh(trigger: .manual) }
+        try #require(await eventually { held.isHeld })
+        store.flushPersistedStateForTermination()
+        #expect(persistence.loadNow()?.claudeAccountKey == "b")
+        #expect(persistence.loadNow()?.usage == nil)
+        #expect(await held.finish())
+        await switching.value
+    }
+
+    /// First fetch returns account "a" usage; every later one switches to "b" and then fails.
+    private func makeSwitchingStore(
+        persistence: StatePersistence,
+        persistDebounceSeconds: TimeInterval = 3600) -> TestStore
+    {
+        let calls = Mutex(0)
+        let generation = UUID()
+        let ts = makeTestStore(
+            suiteName: "switch-\(UUID())",
+            persistence: persistence,
+            persistDebounceSeconds: persistDebounceSeconds)
+        { _, _ in
+            let call = calls.withLock { $0 += 1; return $0 }
+            if call == 1 { return makeUsageSnapshot(primaryUsedPercent: 80) }
+            await ClaudeCredentialEvents.handler?(ClaudeCredentialContext(
+                accountKey: "b", sourceFingerprint: "b", generation: generation, invalidatesUsage: true))
+            throw ClaudeUsageError.credentials(.claudeKeychainAccessRequired(
+                underlying: nil, reason: .promptsDisabled))
+        }
+        ts.settings.costUsageEnabled = false
+        return ts
+    }
+
     @Test(arguments: ["a", "b", nil] as [String?])
     func `launch restores only compatible account usage`(current: String?) async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

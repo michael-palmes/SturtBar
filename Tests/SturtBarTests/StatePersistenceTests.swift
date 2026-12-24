@@ -105,6 +105,32 @@ struct StatePersistenceTests {
     }
 
     @Test
+    func `a newer save wins over a slower one already being written`() async {
+        let (persistence, directory) = self.makeTempPersistence()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let savedAt = Date(timeIntervalSince1970: 1_750_000_000)
+        let slow = StatePersistence.State(
+            usage: nil,
+            cost: nil,
+            claudeAccountKey: String(repeating: "a", count: 16_000_000),
+            savedAt: savedAt)
+        let newer = StatePersistence.State(usage: nil, cost: nil, claudeAccountKey: "b", savedAt: savedAt)
+
+        for _ in 0..<3 {
+            persistence.saveNow(newer)
+            let revision = persistence.nextRevision()
+            async let slowSave: Void = persistence.save(slow, revision: revision)
+            // A second file is the atomic write's temporary copy: the slow save is now mid-write.
+            _ = await eventually(within: .seconds(2), every: .microseconds(50)) {
+                (try? FileManager.default.contentsOfDirectory(atPath: directory.path).count) ?? 0 > 1
+            }
+            persistence.saveNow(newer)
+            await slowSave
+            #expect(persistence.loadNow()?.claudeAccountKey?.count == 1)
+        }
+    }
+
+    @Test
     func `default directory points at Application Support slash SturtBar`() {
         let persistence = StatePersistence()
         #expect(persistence.directory.path.hasSuffix("Application Support/SturtBar"))
@@ -134,6 +160,71 @@ struct UsageStorePersistenceTests {
         ts.store.flushPersistedStateForTermination()
         let state = persistence.loadNow()
         #expect(state?.usage?.primary.usedPercent == 42)
+    }
+
+    @Test
+    func `a delayed save reaches disk on its own`() async {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sturtbar-delayed-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = StatePersistence(directory: directory)
+        let ts = makeTestStore(
+            suiteName: "sturtbar-tests-delayed",
+            persistence: persistence,
+            persistDebounceSeconds: 0.01)
+        { _, _ in makeUsageSnapshot(primaryUsedPercent: 42) }
+
+        await ts.store.refresh(trigger: .manual)
+        #expect(await eventually { persistence.loadNow()?.usage?.primary.usedPercent == 42 })
+    }
+
+    @Test
+    func `quitting while a delayed save is in flight still saves`() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sturtbar-inflight-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let held = HeldSave()
+        let persistence = StatePersistence(directory: directory, saveGate: held.gate)
+        let ts = makeTestStore(
+            suiteName: "sturtbar-tests-inflight",
+            persistence: persistence,
+            persistDebounceSeconds: 0.01)
+        { _, _ in makeUsageSnapshot(primaryUsedPercent: 42) }
+        ts.settings.costUsageEnabled = false
+
+        await ts.store.refresh(trigger: .manual)
+        try #require(await eventually { held.isHeld })
+        ts.store.flushPersistedStateForTermination()
+        #expect(persistence.loadNow()?.usage?.primary.usedPercent == 42)
+        #expect(await held.finish())
+    }
+
+    @Test
+    func `an older save in flight cannot restore a disabled provider after quit`() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sturtbar-wipe-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let held = HeldSave()
+        let persistence = StatePersistence(directory: directory, saveGate: held.gate)
+        let ts = makeTestStore(
+            suiteName: "sturtbar-tests-inflight-wipe",
+            persistence: persistence,
+            persistDebounceSeconds: 0.01,
+            codexFetch: { makeCodexSnapshot() },
+            fetch: { _, _ in makeUsageSnapshot() })
+        ts.settings.costUsageEnabled = false
+        ts.settings.codexProviderEnabled = true
+
+        await ts.store.refresh(trigger: .manual)
+        try #require(await eventually { held.isHeld })
+        ts.settings.codexProviderEnabled = false
+        ts.store.providerEnabledDidChange(.codex, enabled: false)
+        ts.store.flushPersistedStateForTermination()
+        #expect(await held.finish())
+
+        let state = try #require(persistence.loadNow())
+        #expect(state.codexUsage == nil)
+        #expect(state.usage != nil)
     }
 
     @Test

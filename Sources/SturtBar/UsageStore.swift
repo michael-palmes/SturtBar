@@ -279,6 +279,7 @@ final class UsageStore {
     /// captures its own token at creation and compares it before clearing the slot, so a stale
     /// completed task never nils a newer task's slot.
     @ObservationIgnored private var pendingSaveGeneration: UInt64 = 0
+    @ObservationIgnored private var savesInFlight = 0
     @ObservationIgnored var persistDebounceSeconds: TimeInterval = 5
 
     private static let manualCadenceIntervalSeconds: TimeInterval = 60 * 60
@@ -903,14 +904,16 @@ final class UsageStore {
             codexCost: self.codexCost,
             claudeAccountKey: self.claudeAccountKey,
             savedAt: self.now())
-        await persistence.save(state)
+        self.savesInFlight += 1
+        defer { self.savesInFlight -= 1 }
+        await persistence.save(state, revision: persistence.nextRevision())
     }
 
-    /// applicationWillTerminate: flush a pending debounced save synchronously. Only writes when a
-    /// save is actually pending — an unconditional write could clobber a good cache with the
-    /// empty state of a young process.
+    /// applicationWillTerminate: flush a pending or in-flight save synchronously. Only writes when
+    /// there is one: an unconditional write could clobber a good cache with the empty state of a
+    /// young process.
     func flushPersistedStateForTermination() {
-        guard self.pendingSaveTask != nil else { return }
+        guard self.pendingSaveTask != nil || self.savesInFlight > 0 else { return }
         self.pendingSaveTask?.cancel()
         self.pendingSaveTask = nil
         self.persistence?.saveNow(StatePersistence.State(

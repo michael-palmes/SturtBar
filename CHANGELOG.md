@@ -13,6 +13,7 @@ All notable changes to SturtBar are recorded here.
 - Codex gpt-5.6-sol is priced at OpenAI's regular rates again, now that its promotional price has ended. The regular rates apply to every date, so turns from the promotion (21 August to about the end of November) read 25% high on input and 50% high on output for as long as they stay in your history window, which you can set to up to 365 days.
 - The first cost scan of the day now reads only new or changed Claude and Codex logs, instead of rereading every log in the window. Totals match a full reread, apart from the rare edits below. Expect one last full reread when the date first changes after updating.
 - A Claude log rewritten in place and then added to is now usually noticed on the next scan, instead of showing wrong totals until the next day. A rare edit that keeps the log's length can now go unnoticed for up to 30 days, where before it was corrected the next day.
+- Quitting SturtBar just as it saves no longer loses the newest usage, or leaves a provider you have just turned off in the saved snapshot. Switching Claude accounts at that moment no longer leaves the old account's usage there.
 
 ## 1.4.3
 
