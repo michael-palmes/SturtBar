@@ -436,6 +436,57 @@ struct ManagedUsageStoreTests {
     }
 
     @Test
+    func `forcing Claude off mid-fetch deletes the Keychain copy after the fetch ends`() async {
+        let events = Mutex<[String]>([])
+        let started = TestLatch()
+        let release = TestLatch()
+        let managed = FakeManagedSettings()
+        let ts = makeTestStore(
+            suiteName: "sturtbar-managed-claude-copy",
+            managed: managed,
+            removeCredentialsOperation: { events.withLock { $0.append("deleted") } },
+            fetch: { _, _ in
+                await started.open()
+                await release.wait()
+                events.withLock { $0.append("fetched") }
+                return makeUsageSnapshot()
+            })
+        ts.settings.onProviderEnabledChange = { [weak store = ts.store] provider, enabled in
+            store?.providerEnabledDidChange(provider, enabled: enabled)
+        }
+        let running = Task { await ts.store.refresh(trigger: .manual) }
+        await started.wait()
+
+        managed.force([.claudeProvider: .bool(false)])
+        await ts.store.refresh(trigger: .interval)
+        #expect(events.withLock { $0 }.isEmpty)
+        await release.open()
+        await running.value
+        await self.waitUntil { events.withLock { $0.count } == 2 }
+        #expect(events.withLock { $0 } == ["fetched", "deleted"])
+        #expect(ts.store.usage == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func `launch deletes the Keychain copy when a policy forced Claude off while the app was closed`(
+        forced: Bool) async
+    {
+        let deletes = CallCounter()
+        let managed = FakeManagedSettings([.claudeProvider: .bool(forced)], personal: [.claudeProvider: true])
+        let ts = makeTestStore(
+            suiteName: "sturtbar-managed-claude-launch-\(forced)",
+            managed: managed,
+            removeCredentialsOperation: { deletes.increment() },
+            fetch: { _, _ in makeUsageSnapshot() })
+        ts.store.removeClaudeCredentialsIfDisabled()
+
+        managed.force([:])
+        await ts.store.refresh(trigger: .interval)
+        #expect(deletes.total == (forced ? 0 : 1))
+        #expect(await ts.recorder.fetchCount == 1)
+    }
+
+    @Test
     func `a lifted policy brings the provider back without prompt rights`() async {
         let managed = FakeManagedSettings([.claudeProvider: .bool(false)])
         let ts = self.makeWired(suiteName: "sturtbar-managed-lifted", managed: managed)
