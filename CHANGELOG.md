@@ -2,6 +2,12 @@
 
 All notable changes to SturtBar are recorded here.
 
+## Unreleased
+
+- Cost estimates cover Claude Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2 at Anthropic's published rates, including fast mode (twice the standard rate) on Opus 5.6, Fable 5.2 and Mythos 5.2. Turns already in your logs are priced on the next cost scan. Before, these models showed as "no price" unless the models.dev catalogue listed them.
+- Cost estimates cover Codex gpt-6.3-astra, gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra at OpenAI's published rates, including the long-context rate above 272K input tokens. Before, they were priced only from the models.dev catalogue, at base rates.
+- Codex gpt-5.6-sol is priced at OpenAI's regular rates again, now that its promotional price has ended. The regular rates apply to every date, so turns from the promotion (21 August to about the end of November) read 25% high on input and 50% high on output for as long as they stay in your history window, which you can set to up to 365 days.
+
 ## 1.4.3
 
 - SturtBar now follows the shared Claude Code CLI sign-in when you switch accounts. It checks on its next refresh, or straight away with ⌘R, by comparing an opaque value derived from the account and organisation IDs in `~/.claude.json` (never names or email addresses, and the file is never written). If the new credentials cannot be read, the previous account's usage is hidden and the menu offers to reconnect.

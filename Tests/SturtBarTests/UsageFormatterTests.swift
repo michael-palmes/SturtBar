@@ -182,6 +182,8 @@ struct UsageFormatterTests {
         #expect(UsageFormatter.modelDisplayName("gpt-4o-2024-08-06") == "gpt-4o")
         #expect(UsageFormatter.modelDisplayName("Claude Opus 4.5 2025 1101") == "Claude Opus 4.5")
         #expect(UsageFormatter.modelDisplayName("claude-sonnet-4-5") == "claude-sonnet-4-5")
+        #expect(UsageFormatter.modelDisplayName("claude-opus-5-6") == "claude-opus-5-6")
+        #expect(UsageFormatter.modelDisplayName("claude-sonnet-5-6") == "claude-sonnet-5-6")
     }
 
     @Test

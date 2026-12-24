@@ -18,17 +18,21 @@ struct Rates {
     var fastMultiplier: Double?
 }
 
-/// Per million tokens. Claude: Anthropic pricing page. Codex: OpenAI pricing page (Sep 2026).
+/// Per million tokens. Claude: Anthropic pricing page. Codex: OpenAI pricing page (Dec 2026).
 let claudeRates: [String: Rates] = [
+    "claude-fable-5-2": Rates(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2, fastMultiplier: 2),
     "claude-fable-5-1": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25),
     "claude-fable-5": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
+    "claude-mythos-5-2": Rates(input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2, fastMultiplier: 2),
     "claude-mythos-5-1": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25),
     "claude-mythos-5": Rates(input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1),
+    "claude-opus-5-6": Rates(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fastMultiplier: 2),
     "claude-opus-5-5": Rates(input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fastMultiplier: 2),
     "claude-opus-5": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5, fastMultiplier: 2),
     "claude-opus-4-8": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5, fastMultiplier: 2),
     "claude-opus-4-7": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5),
     "claude-opus-4-6": Rates(input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5),
+    "claude-sonnet-5-6": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1),
     "claude-sonnet-5-5": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1),
     "claude-sonnet-5": Rates(input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2),
     "claude-sonnet-4-6": Rates(input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3),
@@ -37,11 +41,15 @@ let claudeRates: [String: Rates] = [
 ]
 
 let codexRates: [String: Rates] = [
+    "gpt-6.3-astra": Rates(input: 8, output: 40, cacheWrite: 0, cacheRead: 0.4, longContext: (272_000, 16, 60, 0, 0.8)),
+    "gpt-6.2-astra": Rates(input: 8, output: 40, cacheWrite: 0, cacheRead: 0.4, longContext: (272_000, 16, 60, 0, 0.8)),
+    "gpt-6.2-sol": Rates(input: 2, output: 10, cacheWrite: 0, cacheRead: 0.1, longContext: (272_000, 4, 15, 0, 0.2)),
+    "gpt-6.1-terra": Rates(input: 1, output: 5, cacheWrite: 0, cacheRead: 0.05, longContext: (272_000, 2, 7.5, 0, 0.1)),
     "gpt-6-astra": Rates(input: 10, output: 50, cacheWrite: 0, cacheRead: 1, longContext: (272_000, 20, 75, 0, 2)),
     "gpt-6.1-sol": Rates(input: 2, output: 10, cacheWrite: 0, cacheRead: 0.1, longContext: (272_000, 4, 15, 0, 0.2)),
     "gpt-6-sol": Rates(input: 2, output: 10, cacheWrite: 0, cacheRead: 0.2, longContext: (272_000, 4, 15, 0, 0.4)),
     "gpt-6-luna": Rates(input: 0.1, output: 0.5, cacheWrite: 0, cacheRead: 0.01, longContext: (272_000, 0.2, 0.75, 0, 0.02)),
-    "gpt-5.6-sol": Rates(input: 4, output: 20, cacheWrite: 0, cacheRead: 0.4, longContext: (272_000, 8, 30, 0, 0.8)),
+    "gpt-5.6-sol": Rates(input: 5, output: 30, cacheWrite: 0, cacheRead: 0.5, longContext: (272_000, 10, 45, 0, 1)),
     "gpt-5.6-terra": Rates(input: 2, output: 12, cacheWrite: 0, cacheRead: 0.2, longContext: (272_000, 4, 18, 0, 0.4)),
     "gpt-5.6-luna": Rates(input: 0.2, output: 1.2, cacheWrite: 0, cacheRead: 0.02, longContext: (272_000, 0.4, 1.8, 0, 0.04)),
     "gpt-5.5": Rates(input: 5, output: 30, cacheWrite: 0, cacheRead: 0.5, longContext: (272_000, 10, 45, 0, 1)),
@@ -148,7 +156,7 @@ func claudeRoots() -> [URL] {
 func claudeModelKey(_ raw: String) -> String {
     var model = raw.trimmingCharacters(in: .whitespaces)
     if let tag = model.range(of: #"\[\d+[a-z]\]$"#, options: .regularExpression) { model.removeSubrange(tag) }
-    if model.hasPrefix("anthropic.") { model.removeFirst("anthropic.".count) }
+    if let vendor = model.range(of: #"^([a-z]+\.)?anthropic\."#, options: .regularExpression) { model.removeSubrange(vendor) }
     if let date = model.range(of: #"-\d{8}$"#, options: .regularExpression),
        claudeRates[String(model[..<date.lowerBound])] != nil
     {
