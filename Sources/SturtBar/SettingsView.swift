@@ -74,7 +74,9 @@ struct SettingsView: View {
             self.launchAtLogin = LaunchAtLoginManager.isEnabled
             // Decision 7: one stat() per Settings open: never reads file contents, never runs
             // at launch. WindowsController recreates the root view each show, so this re-probes.
-            self.codexAuthFileDetected = CodexCredentialsReader.authFileExists()
+            self.codexAuthFileDetected = self.settings.managed.forcesOff(.codexProvider)
+                ? nil
+                : CodexCredentialsReader.authFileExists()
         }
     }
 
@@ -105,6 +107,7 @@ struct SettingsView: View {
             title: "Claude",
             subtitle: "Track Claude usage (api.anthropic.com, plus local Claude Code logs for cost).",
             iconProvider: .claude,
+            isManaged: self.settings.managed.forcesOff(.claudeProvider),
             isOn: self.$settings.claudeProviderEnabled)
 
         if self.settings.claudeProviderEnabled {
@@ -120,6 +123,7 @@ struct SettingsView: View {
             title: "Codex",
             subtitle: "Track Codex usage (chatgpt.com; reads ~/.codex/auth.json, never writes it).",
             iconProvider: .codex,
+            isManaged: self.settings.managed.forcesOff(.codexProvider),
             isOn: self.$settings.codexProviderEnabled)
 
         if self.codexAuthFileDetected == false {
@@ -220,6 +224,7 @@ struct SettingsView: View {
             subtitle: "Estimates spend per provider from your local CLI session logs "
                 + "(Claude Code's ~/.claude and Codex's ~/.codex) and shows it in the menu. "
                 + "Read-only, on demand, never in the background.",
+            isManaged: self.settings.managed.forcesOff(.costUsage),
             isOn: self.$settings.costUsageEnabled)
 
         if self.settings.costUsageEnabled {
@@ -233,7 +238,17 @@ struct SettingsView: View {
                 subtitle: "Also scans Claude Desktop's local agent transcripts under "
                     + "~/Library/Application Support/Claude, reading the same token counts. "
                     + "Off by default; while off those folders are never touched.",
+                isManaged: self.settings.managed.forcesOff(.claudeDesktopSessions),
                 isOn: self.$settings.claudeDesktopSessionsEnabled)
+
+            if !self.settings.pricingFetchEnabled {
+                PreferenceToggleRow(
+                    title: "Fetch model prices",
+                    subtitle: "Gets prices for new models from models.dev. While off, SturtBar uses "
+                        + "its built-in prices and any it fetched before.",
+                    isManaged: true,
+                    isOn: .constant(false))
+            }
         }
     }
 
@@ -262,11 +277,12 @@ struct SettingsView: View {
             title: "Check for updates daily",
             subtitle: "Asks GitHub once a day whether a newer release exists (api.github.com). "
                 + "Sends no identifiers; nothing downloads or installs without your say-so.",
+            isManaged: self.settings.managed.forcesOff(.updateChecks),
             isOn: Binding(
                 get: { self.settings.updateChecksEnabled ?? false },
                 set: { self.settings.updateChecksEnabled = $0 }))
 
-        if let updateStore = self.updateStore {
+        if let updateStore = self.updateStore, !updateStore.isManagedOff {
             UpdateCheckNowRow(updateStore: updateStore)
         }
     }
@@ -338,6 +354,8 @@ struct PreferenceToggleRow: View {
     /// Optional provider glyph between the checkbox and the title (renders nothing while the
     /// icon asset is absent).
     var iconProvider: UsageProviderKind?
+    /// Forced off by a configuration profile: the row is locked and says so.
+    var isManaged = false
     @Binding var isOn: Bool
 
     var body: some View {
@@ -352,12 +370,19 @@ struct PreferenceToggleRow: View {
                 }
             }
             .toggleStyle(.checkbox)
+            .disabled(self.isManaged)
 
             if let subtitle = self.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if self.isManaged {
+                Label("Managed by your organisation", systemImage: "lock.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
     }

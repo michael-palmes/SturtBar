@@ -2,7 +2,7 @@ import Foundation
 
 /// Which provider's cost cache to read/write. Each provider gets its own cache
 /// file so their per-file/day maps never collide.
-enum CostUsageCacheProvider {
+enum CostUsageCacheProvider: String, CaseIterable {
     case claude
     case codex
 
@@ -71,6 +71,24 @@ enum CostUsageCacheIO {
         self.save(cache: cache, cacheRoot: cacheRoot, provider: provider)
     }
 
+    static func remove(cacheRoot: URL? = nil, provider: CostUsageCacheProvider) {
+        let dir = self.cacheFileURL(cacheRoot: cacheRoot, provider: provider).deletingLastPathComponent()
+        for name in [provider.fileName] + provider.legacyFileNames {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name, isDirectory: false))
+        }
+        // A crash mid-save leaves a temporary copy; only the other provider's may still be in use.
+        let others = CostUsageCacheProvider.allCases.filter { $0 != provider }.map(self.temporaryPrefix)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            where name.hasPrefix(".tmp-") && !others.contains(where: name.hasPrefix)
+        {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name, isDirectory: false))
+        }
+    }
+
+    private static func temporaryPrefix(_ provider: CostUsageCacheProvider) -> String {
+        ".tmp-\(provider.rawValue)-"
+    }
+
     static func save(cache: CostUsageCache, cacheRoot: URL? = nil, provider: CostUsageCacheProvider = .claude) {
         let url = self.cacheFileURL(cacheRoot: cacheRoot, provider: provider)
         let dir = url.deletingLastPathComponent()
@@ -82,7 +100,9 @@ enum CostUsageCacheIO {
         var cache = cache
         cache.timeZoneIdentifier = cache.timeZoneIdentifier ?? TimeZone.current.identifier
         cache.calendarIdentifier = cache.calendarIdentifier ?? self.currentCalendarIdentifier
-        let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString).json", isDirectory: false)
+        let tmp = dir.appendingPathComponent(
+            "\(self.temporaryPrefix(provider))\(UUID().uuidString).json",
+            isDirectory: false)
         let data = (try? JSONEncoder().encode(cache)) ?? Data()
         do {
             try data.write(to: tmp, options: [.atomic])

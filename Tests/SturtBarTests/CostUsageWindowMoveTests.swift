@@ -384,7 +384,7 @@ final class WindowMoveLogs {
     let lane: Lane
     let root: URL
     let cacheRoot: URL
-    private let logsRoot: URL
+    let logsRoot: URL
     private let start: Date
     private var writes = 0
 

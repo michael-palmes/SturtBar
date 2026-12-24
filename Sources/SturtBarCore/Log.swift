@@ -38,6 +38,7 @@ public enum SturtBarLog {
         case verbose
         case debug
         case info
+        case notice
         case warning
         case error
         case critical
@@ -48,9 +49,10 @@ public enum SturtBarLog {
             case .verbose: 1
             case .debug: 2
             case .info: 3
-            case .warning: 4
-            case .error: 5
-            case .critical: 6
+            case .notice: 4
+            case .warning: 5
+            case .error: 6
+            case .critical: 7
             }
         }
 
@@ -59,7 +61,7 @@ public enum SturtBarLog {
             case .trace, .verbose: .debug
             case .debug: .debug
             case .info: .info
-            case .warning: .default
+            case .notice, .warning: .default
             case .error: .error
             case .critical: .fault
             }
@@ -90,6 +92,11 @@ public struct SturtBarLogger: Sendable {
 
     public func info(_ message: @autoclosure () -> String, metadata: [String: String]? = nil) {
         self.log(level: .info, message: message, metadata: metadata)
+    }
+
+    /// Kept on disk by macOS, unlike info.
+    public func notice(_ message: @autoclosure () -> String, metadata: [String: String]? = nil) {
+        self.log(level: .notice, message: message, metadata: metadata)
     }
 
     public func warning(_ message: @autoclosure () -> String, metadata: [String: String]? = nil) {

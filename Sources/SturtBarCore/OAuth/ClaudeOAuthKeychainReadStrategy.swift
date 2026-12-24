@@ -6,16 +6,20 @@ public enum ClaudeOAuthKeychainReadStrategy: String, Sendable, Codable, CaseIter
 }
 
 public enum ClaudeOAuthKeychainReadStrategyPreference {
-    private static let userDefaultsKey = "claudeOAuthKeychainReadStrategy"
+    private static let userDefaultsKey = ManagedSettingKey.keychainReadStrategy.rawValue
 
     #if DEBUG
     @TaskLocal private static var taskOverride: ClaudeOAuthKeychainReadStrategy?
     #endif
 
-    public static func current(userDefaults: UserDefaults = .standard) -> ClaudeOAuthKeychainReadStrategy {
+    public static func current(
+        userDefaults: UserDefaults = .standard,
+        managed: any ManagedSettingsSource = ManagedPreferences()) -> ClaudeOAuthKeychainReadStrategy
+    {
         #if DEBUG
         if let taskOverride { return taskOverride }
         #endif
+        if let forced = ManagedSettings.keychainReadStrategy(source: managed) { return forced }
         if let raw = userDefaults.string(forKey: self.userDefaultsKey) {
             return ClaudeOAuthKeychainReadStrategy(rawValue: raw) ?? .securityCLIExperimental
         }

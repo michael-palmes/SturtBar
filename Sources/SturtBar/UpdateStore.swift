@@ -4,7 +4,8 @@
 // network, no timer and no persisted trace, and disabling wipes the lane's stored state. The
 // manual menu action is explicit user consent and may run a single check while the daily gate is
 // off; such a check persists nothing. Background failures are silent (log only); only manual
-// checks surface errors. Errors are typed end to end, never string-matched.
+// checks surface errors. Errors are typed end to end, never string-matched. When an organisation
+// forces updates off, nothing runs at all: no check, no manual check, no install.
 
 import AppKit
 import Foundation
@@ -40,6 +41,7 @@ final class UpdateStore {
         case available(ReleaseInfo)
         case failed(UpdateFailure)
         case busy
+        case managedOff
     }
 
     enum InstallFlowResult: Equatable {
@@ -48,6 +50,7 @@ final class UpdateStore {
         case failed(UpdateInstallError)
         case busy
         case nothingToInstall
+        case managedOff
     }
 
     private enum Keys {
@@ -93,10 +96,14 @@ final class UpdateStore {
         if self.availableRelease == nil {
             userDefaults.removeObject(forKey: Keys.availableRelease)
             // No standing offer means no reason to keep any staged download around.
-            if installer != nil {
-                UpdateInstaller.removeStagedUpdates()
-            }
+            installer?.removeStagedUpdates()
         }
+        if self.isManagedOff { self.wipeStoredState() }
+    }
+
+    /// An organisation forces updates off, which also covers manual checks and installs.
+    var isManagedOff: Bool {
+        self.settings.managed.forcesOff(.updateChecks)
     }
 
     nonisolated static func bundleVersion() -> SemanticVersion? {
@@ -140,15 +147,17 @@ final class UpdateStore {
         } else {
             self.scheduleTask?.cancel()
             self.scheduleTask = nil
-            self.defaults.removeObject(forKey: Keys.lastCheckedAt)
-            self.defaults.removeObject(forKey: Keys.etag)
-            self.defaults.removeObject(forKey: Keys.availableRelease)
-            self.lastCheckedAt = nil
-            self.availableRelease = nil
-            if self.installer != nil {
-                UpdateInstaller.removeStagedUpdates()
-            }
+            self.wipeStoredState()
         }
+    }
+
+    private func wipeStoredState() {
+        self.defaults.removeObject(forKey: Keys.lastCheckedAt)
+        self.defaults.removeObject(forKey: Keys.etag)
+        self.defaults.removeObject(forKey: Keys.availableRelease)
+        self.lastCheckedAt = nil
+        self.availableRelease = nil
+        self.installer?.removeStagedUpdates()
     }
 
     // MARK: - Scheduling
@@ -182,11 +191,13 @@ final class UpdateStore {
     /// to the daily cadence instead of retrying every minute.
     @discardableResult
     func performCheck(userInitiated: Bool) async -> ManualCheckOutcome {
+        self.settings.refreshManagedSettings()
+        guard !self.isManagedOff else { return .managedOff }
         guard self.phase == .idle else { return .busy }
         self.phase = .checking
         let attemptAt = self.now()
         defer {
-            self.recordCheck(at: attemptAt)
+            if !self.isManagedOff { self.recordCheck(at: attemptAt) }
             self.phase = .idle
         }
 
@@ -194,6 +205,7 @@ final class UpdateStore {
         let etag = self.settings.updateChecksEnabled == true ? self.defaults.string(forKey: Keys.etag) : nil
         do {
             let response = try await self.checker.fetchLatestRelease(etag: etag)
+            guard !self.isManagedOff else { return .managedOff }
             switch response {
             case .notModified:
                 // Same release as last seen; any standing offer stands.
@@ -268,16 +280,14 @@ final class UpdateStore {
     /// terminates the app; the installer has already spawned the relaunch helper. On reveal or
     /// failure the offer stands so the menu keeps its retry affordance.
     func installAvailableUpdate() async -> InstallFlowResult {
+        self.settings.refreshManagedSettings()
+        guard !self.isManagedOff else { return .managedOff }
         guard let installer = self.installer, let release = self.availableRelease else {
             return .nothingToInstall
         }
         guard self.phase == .idle else { return .busy }
         self.phase = .downloading
-        defer {
-            if self.availableRelease != nil {
-                self.phase = .idle
-            }
-        }
+        defer { self.phase = .idle }
 
         let result = await installer.install(release: release) { [weak self] stage in
             Task { @MainActor [weak self] in
@@ -289,8 +299,7 @@ final class UpdateStore {
         case .installed:
             self.availableRelease = nil
             self.defaults.removeObject(forKey: Keys.availableRelease)
-            self.phase = .idle
-            Self.log.info("Update installed", metadata: ["version": "\(release.version)"])
+            Self.log.notice("Update installed", metadata: ["version": "\(release.version)"])
             return .installedAndReadyToRelaunch
         case let .revealedForManualInstall(reason, appURL):
             Self.log.info("Update revealed for manual install", metadata: ["reason": "\(reason)"])

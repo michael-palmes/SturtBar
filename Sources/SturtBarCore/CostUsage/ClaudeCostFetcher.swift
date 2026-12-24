@@ -47,6 +47,11 @@ public struct ClaudeCostFetcher: Sendable {
         await ModelsDevPricingPipeline.refreshIfNeeded(now: now, cacheRoot: cacheRoot, client: client)
     }
 
+    /// Deletes the stored scan results, which hold project paths.
+    public func removeStoredScan() {
+        CostUsageCacheIO.remove(cacheRoot: self.scannerOptions?.cacheRoot, provider: .claude)
+    }
+
     /// Loads a token-usage snapshot for the rolling history window ending at `now`.
     ///
     /// - Parameters:

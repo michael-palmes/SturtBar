@@ -28,6 +28,11 @@ public struct CodexCostFetcher: Sendable {
         await ModelsDevPricingPipeline.refreshIfNeeded(now: now, cacheRoot: cacheRoot, eager: eager)
     }
 
+    /// Deletes the stored scan results, which hold project paths.
+    public func removeStoredScan() {
+        CostUsageCacheIO.remove(cacheRoot: self.scannerOptions?.cacheRoot, provider: .codex)
+    }
+
     /// Loads a Codex token-usage snapshot for the rolling history window ending at `now`.
     ///
     /// - Parameters:

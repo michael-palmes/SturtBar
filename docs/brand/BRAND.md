@@ -261,6 +261,8 @@ Marketing surfaces only (README, landing page, About box). It means exactly what
 - Disabling a provider stops all of its reads and requests and wipes its cached snapshot. Disabling Claude also deletes SturtBar's keychain copy of the token.
 - Requests never save a web cache or cookies to disk.
 - Logs are redacted before they are written: emails, tokens, and bearer credentials are masked.
+- Spend scan results stay in `~/Library/Caches/SturtBar`: token counts and costs with their dates, models and IDs (session, message and request), the paths of the logs they came from, and what SturtBar needs to notice a changed log. Turning off local cost tracking deletes them, and turning off a provider deletes that provider's.
+- An organisation can turn features off and lock them with a configuration profile ([docs/mdm.md](../mdm.md)). A profile can never turn a feature on, and SturtBar sends the organisation nothing. A locked setting says "Managed by your organisation", in those words.
 - No telemetry, no analytics, no accounts, no tracking of any kind.
 
 ### 6.3 Every signal sent ashore

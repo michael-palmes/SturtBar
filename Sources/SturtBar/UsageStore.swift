@@ -274,6 +274,8 @@ final class UsageStore {
     @ObservationIgnored var resetBoundaryTiming = ResetBoundaryTiming()
     @ObservationIgnored private var costScanTask: Task<Void, Never>?
     @ObservationIgnored private var codexCostScanTask: Task<Void, Never>?
+    @ObservationIgnored private var storedScanRemovals: [UsageProviderKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingRescans: Set<UsageProviderKind> = []
     @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
     /// Monotonically-incrementing token used by the save-debounce identity guard: the task
     /// captures its own token at creation and compares it before clearing the slot, so a stale
@@ -308,6 +310,9 @@ final class UsageStore {
     /// Loads the cached `{usage, cost, savedAt}` from disk. Called once, early in launch, BEFORE
     /// the first refresh — never clobbers fresher in-memory data if ordering ever changes.
     func loadPersistedState() async {
+        for provider in UsageProviderKind.allCases where !self.scansCost(provider) {
+            self.removeStoredScan(provider)
+        }
         guard let persistence = self.persistence else { return }
         let revision = self.claudeProviderRevision
         let generation = self.invalidatedCredentialGeneration
@@ -329,7 +334,7 @@ final class UsageStore {
         }
         // Don't seed cost when the feature is disabled: a stale persisted snapshot from before
         // disable would otherwise appear briefly until the next settings-driven clear.
-        if self.cost == nil, let cost = state.cost, self.settings.costUsageEnabled {
+        if self.cost == nil, let cost = state.cost, self.scansCost(.claude) {
             self.cost = cost
         }
         // Same gating for codex (decision 6): a snapshot persisted before a disable must never
@@ -340,15 +345,22 @@ final class UsageStore {
         }
         // Codex cost seeds only when both the provider and the cost feature are on, so a snapshot
         // persisted before a disable never flashes on a later launch.
-        if self.codexCost == nil, let codexCost = state.codexCost,
-           self.settings.codexProviderEnabled, self.settings.costUsageEnabled
-        {
+        if self.codexCost == nil, let codexCost = state.codexCost, self.scansCost(.codex) {
             self.codexCost = codexCost
         }
         if self.settings.claudeProviderEnabled, contextUnchanged, !accountMatches, self.usage == nil {
             self.claudeAccountKey = currentAccount
             await self.persistNow()
         }
+        if self.holdsDisabledData(state) { await self.persistNow() }
+    }
+
+    /// A policy can switch a lane off while the app is closed, so launch rewrites what that lane left on disk.
+    private func holdsDisabledData(_ state: StatePersistence.State) -> Bool {
+        (!self.settings.claudeProviderEnabled && (state.usage != nil || state.claudeAccountKey != nil))
+            || (!self.settings.codexProviderEnabled && state.codexUsage != nil)
+            || (!self.scansCost(.claude) && state.cost != nil)
+            || (!self.scansCost(.codex) && state.codexCost != nil)
     }
 
     // MARK: - Refresh
@@ -393,6 +405,7 @@ final class UsageStore {
     /// suspends at its own client await, so a hung Codex fetch never delays Claude data (and
     /// vice versa). A disabled lane is an instant no-op — the privacy gate (decision 6).
     func refresh(trigger: RefreshTrigger) async {
+        self.settings.refreshManagedSettings()
         if trigger.kicksCostScan {
             self.kickCostScan(bypassGate: trigger == .manual)
             self.kickCodexCostScan(bypassGate: trigger == .manual)
@@ -435,6 +448,7 @@ final class UsageStore {
             if trigger != .manual { return }
         }
 
+        guard self.settings.codexProviderEnabled else { return }
         guard self.shouldAttemptCodex(trigger: trigger) else { return }
 
         let task = Task {
@@ -538,6 +552,7 @@ final class UsageStore {
     }
 
     private func performCodexRefresh(trigger: RefreshTrigger) async {
+        guard self.settings.codexProviderEnabled else { return }
         self.codexIsRefreshing = true
         defer { self.codexIsRefreshing = false }
 
@@ -711,7 +726,7 @@ final class UsageStore {
         switch (provider, enabled) {
         case (.claude, true):
             Task { await self.refreshClaude(trigger: .manual) }
-            self.kickCostScan(bypassGate: true)
+            self.restartCostScan(.claude)
 
         case (.claude, false):
             self.claudeProviderRevision &+= 1
@@ -732,15 +747,14 @@ final class UsageStore {
             // A disabled Claude provider must be fully inert, including the ~/.claude cost-log
             // scanning — reuse the cost-disable arm's cancel+clear.
             self.costScanTask?.cancel()
-            let scanner = self.scanner
-            Task { await scanner.cancelInFlight() }
+            self.removeStoredScan(.claude)
             self.cost = nil
             self.costScanState = .idle
             self.schedulePersist()
 
         case (.codex, true):
             Task { await self.refreshCodex(trigger: .manual) }
-            self.kickCodexCostScan(bypassGate: true)
+            self.restartCostScan(.codex)
 
         case (.codex, false):
             self.codexRefreshTask?.cancel()
@@ -756,8 +770,7 @@ final class UsageStore {
             self.codexQuotaMachine = QuotaTransitionMachine()
             // Codex cost is an independent lane; disabling Codex wipes it like the rest.
             self.codexCostScanTask?.cancel()
-            let codexScanner = self.codexScanner
-            Task { await codexScanner.cancelInFlight() }
+            self.removeStoredScan(.codex)
             self.codexCost = nil
             self.codexCostScanState = .idle
             self.schedulePersist()
@@ -782,6 +795,20 @@ final class UsageStore {
 
     // MARK: - Cost
 
+    private func scansCost(_ provider: UsageProviderKind) -> Bool {
+        self.settings.costUsageEnabled && self.settings.providerEnabled(provider)
+    }
+
+    /// Ends the lane's scan and deletes its stored results, which hold project paths.
+    private func removeStoredScan(_ provider: UsageProviderKind) {
+        let scanner = provider == .claude ? self.scanner : self.codexScanner
+        let previous = self.storedScanRemovals[provider]
+        self.storedScanRemovals[provider] = Task {
+            await previous?.value
+            await scanner.removeStoredScan()
+        }
+    }
+
     /// Settings wiring: cost enable/history-days changes re-scan immediately (or clear when
     /// disabled).
     func costSettingsDidChange() {
@@ -790,10 +817,8 @@ final class UsageStore {
             // after we clear it below (cost-disable race).
             self.costScanTask?.cancel()
             self.codexCostScanTask?.cancel()
-            let scanner = self.scanner
-            let codexScanner = self.codexScanner
-            Task { await scanner.cancelInFlight() }
-            Task { await codexScanner.cancelInFlight() }
+            self.removeStoredScan(.claude)
+            self.removeStoredScan(.codex)
             self.cost = nil
             self.codexCost = nil
             self.costScanState = .idle
@@ -801,8 +826,34 @@ final class UsageStore {
             self.schedulePersist()
             return
         }
-        self.kickCostScan(bypassGate: true)
-        self.kickCodexCostScan(bypassGate: true)
+        self.restartCostScan(.claude)
+        self.restartCostScan(.codex)
+    }
+
+    /// A running scan holds the old settings, so it is cancelled and another follows it.
+    private func restartCostScan(_ provider: UsageProviderKind) {
+        guard self.scansCost(provider) else { return }
+        let running = provider == .claude ? self.costScanTask : self.codexCostScanTask
+        guard let running else {
+            self.kickCostScan(provider)
+            return
+        }
+        self.pendingRescans.insert(provider)
+        running.cancel()
+        let scanner = provider == .claude ? self.scanner : self.codexScanner
+        Task { await scanner.cancelInFlight() }
+    }
+
+    private func kickCostScan(_ provider: UsageProviderKind) {
+        switch provider {
+        case .claude: self.kickCostScan(bypassGate: true)
+        case .codex: self.kickCodexCostScan(bypassGate: true)
+        }
+    }
+
+    private func costScanDidEnd(_ provider: UsageProviderKind) {
+        guard self.pendingRescans.remove(provider) != nil else { return }
+        self.kickCostScan(provider)
     }
 
     private func kickCostScan(bypassGate: Bool) {
@@ -811,25 +862,32 @@ final class UsageStore {
         guard self.settings.costUsageEnabled else { return }
         guard self.costScanTask == nil else { return } // in-flight; the scanner would join anyway
         self.costScanState = .scanning
-        let historyDays = self.settings.costUsageHistoryDays
-        let includeClaudeDesktopSessions = self.settings.claudeDesktopSessionsEnabled
         let scanner = self.scanner
         let now = self.now
         // Utility priority: a cold daily rescan can take 10s+; it must never compete with UI work.
         // The closure itself runs on the MainActor (inherited) — the heavy lifting happens inside
         // the scanner actor at this task's priority.
         self.costScanTask = Task(priority: .utility) {
-            defer { self.costScanTask = nil }
+            defer {
+                self.costScanTask = nil
+                self.costScanDidEnd(.claude)
+            }
+            await self.storedScanRemovals[.claude]?.value
+            guard self.scansCost(.claude) else {
+                self.costScanState = .idle
+                return
+            }
             let result = await scanner.scan(
                 bypassGate: bypassGate,
-                historyDays: historyDays,
-                includeClaudeDesktopSessions: includeClaudeDesktopSessions,
+                historyDays: self.settings.costUsageHistoryDays,
+                includeClaudeDesktopSessions: self.settings.claudeDesktopSessionsEnabled,
+                fetchesPricing: self.settings.pricingFetchEnabled,
                 now: now())
             switch result {
             case let .scanned(snapshot):
                 // Cost-disable race: a 10s+ scan that finishes after the user disables cost usage
                 // must not resurrect the snapshot. Re-check the setting at completion time.
-                guard self.settings.costUsageEnabled else {
+                guard self.scansCost(.claude), !self.pendingRescans.contains(.claude) else {
                     self.costScanState = .idle
                     return
                 }
@@ -850,17 +908,28 @@ final class UsageStore {
         guard self.settings.costUsageEnabled else { return }
         guard self.codexCostScanTask == nil else { return } // in-flight; the scanner would join anyway
         self.codexCostScanState = .scanning
-        let historyDays = self.settings.costUsageHistoryDays
         let scanner = self.codexScanner
         let now = self.now
         self.codexCostScanTask = Task(priority: .utility) {
-            defer { self.codexCostScanTask = nil }
-            let result = await scanner.scan(bypassGate: bypassGate, historyDays: historyDays, now: now())
+            defer {
+                self.codexCostScanTask = nil
+                self.costScanDidEnd(.codex)
+            }
+            await self.storedScanRemovals[.codex]?.value
+            guard self.scansCost(.codex) else {
+                self.codexCostScanState = .idle
+                return
+            }
+            let result = await scanner.scan(
+                bypassGate: bypassGate,
+                historyDays: self.settings.costUsageHistoryDays,
+                fetchesPricing: self.settings.pricingFetchEnabled,
+                now: now())
             switch result {
             case let .scanned(snapshot):
                 // Disable race: a scan that finishes after the user turns Codex or cost off must
                 // not resurrect the snapshot. Re-check both gates at completion time.
-                guard self.settings.codexProviderEnabled, self.settings.costUsageEnabled else {
+                guard self.scansCost(.codex), !self.pendingRescans.contains(.codex) else {
                     self.codexCostScanState = .idle
                     return
                 }

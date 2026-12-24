@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SturtBar (com.michaelpalmes.sturtbar)",
+  "description": "Settings an organisation can lock in SturtBar. A key counts only while a configuration profile forces it. False turns a feature off and locks it; true sets no limit and turns nothing on.",
+  "type": "object",
+  "properties": {
+    "sturtbar.updateChecksEnabled": {
+      "title": "Allow SturtBar's own updates",
+      "description": "False turns off the daily check, Check for Updates and installing from the app. True sets no limit.",
+      "type": "boolean"
+    },
+    "sturtbar.claudeProviderEnabled": {
+      "title": "Allow Claude",
+      "description": "False turns the Claude provider off. True sets no limit.",
+      "type": "boolean"
+    },
+    "sturtbar.codexProviderEnabled": {
+      "title": "Allow Codex",
+      "description": "False turns the Codex provider off. True sets no limit: Codex still stays off until the person turns it on.",
+      "type": "boolean"
+    },
+    "sturtbar.costUsageEnabled": {
+      "title": "Allow local cost tracking",
+      "description": "False turns off session log scans for both providers, and the models.dev price fetch with them. True sets no limit.",
+      "type": "boolean"
+    },
+    "sturtbar.claudeDesktopSessionsEnabled": {
+      "title": "Allow Claude Desktop sessions",
+      "description": "False keeps Claude Desktop's local agent transcripts out of cost tracking. True sets no limit: they still stay out until the person includes them.",
+      "type": "boolean"
+    },
+    "sturtbar.pricingFetchEnabled": {
+      "title": "Allow the models.dev price fetch",
+      "description": "False stops requests to models.dev. Cost tracking carries on with built-in prices and any fetched before. True sets no limit.",
+      "type": "boolean"
+    },
+    "claudeOAuthKeychainReadStrategy": {
+      "title": "Keychain reader for Claude Code's sign-in",
+      "description": "securityFramework reads through Apple's Security framework and never runs the security command. securityCLIExperimental locks SturtBar's default, which runs the security command first.",
+      "type": "string",
+      "enum": [
+        "securityFramework",
+        "securityCLIExperimental"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
