@@ -205,15 +205,19 @@ func makeTestStore(
     persistence: StatePersistence? = nil,
     persistDebounceSeconds: TimeInterval = 3600,
     accountKeyOperation: @escaping @Sendable () async -> String? = { nil },
+    removeCredentialsOperation: @escaping @Sendable () async -> Void = {},
     codexFetch: @escaping CodexUsageClient.FetchOperation = { throw CodexUsageError.credentialsMissing },
     fetch: @escaping ClaudeUsageClient.FetchOperation) -> TestStore
 {
     let settings = makeTestSettings(suiteName: suiteName)
     let recorder = CallRecorder()
-    let client = ClaudeUsageClient(accountKeyOperation: accountKeyOperation, fetchOperation: { interaction, phase in
-        await recorder.recordFetch(interaction: interaction, phase: phase)
-        return try await fetch(interaction, phase)
-    })
+    let client = ClaudeUsageClient(
+        accountKeyOperation: accountKeyOperation,
+        removeCredentialsOperation: removeCredentialsOperation,
+        fetchOperation: { interaction, phase in
+            await recorder.recordFetch(interaction: interaction, phase: phase)
+            return try await fetch(interaction, phase)
+        })
     let codexClient = CodexUsageClient(fetchOperation: {
         await recorder.recordCodexFetch()
         return try await codexFetch()

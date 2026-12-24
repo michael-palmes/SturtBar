@@ -528,13 +528,26 @@ struct ClaudeOAuthCredentialsStoreSecurityCLITests {
                                     })
                             }
 
-                            let first = try load(.userInitiated)
-                            #expect(first.accessToken == "security-sync-only-on-user-action")
-                            #expect(securityReadCalls.reads == 1)
+                            let fingerprint = ClaudeOAuthCredentialsStore.ClaudeKeychainFingerprint(
+                                modifiedAt: 1,
+                                createdAt: 1,
+                                persistentRefHash: "fixture")
+                            try ClaudeOAuthCredentialsStore.withClaudeKeychainFingerprintStoreOverrideForTesting(
+                                .init(fingerprint: fingerprint))
+                            {
+                                try ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
+                                    data: nil,
+                                    fingerprint: fingerprint)
+                                {
+                                    let first = try load(.userInitiated)
+                                    #expect(first.accessToken == "security-sync-only-on-user-action")
+                                    #expect(securityReadCalls.reads == 1)
 
-                            let second = try load(.background)
-                            #expect(second.accessToken == "security-sync-only-on-user-action")
-                            #expect(securityReadCalls.reads == 1)
+                                    let second = try load(.background)
+                                    #expect(second.accessToken == "security-sync-only-on-user-action")
+                                    #expect(securityReadCalls.reads == 1)
+                                }
+                            }
                         }
                     }
                 }

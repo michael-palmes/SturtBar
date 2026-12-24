@@ -59,7 +59,7 @@ public struct CodexUsageService: Sendable {
         func makeWindow(_ window: CodexRateLimitWindow?) -> RateWindow? {
             guard let window, let usedPercent = window.usedPercent else { return nil }
             let resetDate: Date? = if let resetAt = window.resetAt, resetAt > 0 {
-                Date(timeIntervalSince1970: resetAt)
+                ServerTime.resetDate(Date(timeIntervalSince1970: resetAt), now: now)
             } else {
                 nil
             }

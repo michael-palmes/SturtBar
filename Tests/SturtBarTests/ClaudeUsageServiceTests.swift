@@ -9,6 +9,30 @@ import Testing
 /// CodexBarTests/ClaudeUsageTests.swift (ClaudeOAuthUsageMappingTests).
 struct ClaudeOAuthUsageMappingTests {
     @Test
+    func `impossible reset times are dropped from every window`() throws {
+        let json = """
+        {
+          "five_hour": { "utilization": 10, "resets_at": "9999-12-31T23:59:59Z" },
+          "seven_day": { "utilization": 30, "resets_at": "9999-12-31T23:59:59Z" },
+          "seven_day_routines": { "utilization": 18, "resets_at": "9999-12-31T23:59:59Z" },
+          "limits": [
+            { "kind": "weekly_scoped", "percent": 42.5, "resets_at": "9999-12-31T23:59:59Z",
+              "scope": { "model": { "id": null, "display_name": "Fable" }, "surface": null } }
+          ]
+        }
+        """
+        let snap = try ClaudeUsageService._mapOAuthUsageForTesting(Data(json.utf8))
+        let secondary = try #require(snap.secondary)
+        let routines = try #require(snap.extraRateWindows.first?.window)
+        let model = try #require(snap.modelWeeklyWindows.first?.window)
+        for window in [snap.primary, secondary, routines, model] {
+            #expect(window.usedPercent > 0)
+            #expect(window.resetsAt == nil)
+            #expect(window.resetDescription == nil)
+        }
+    }
+
+    @Test
     func `maps OAuth usage to snapshot`() throws {
         let json = """
         {
