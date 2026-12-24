@@ -294,6 +294,22 @@ struct ClaudeOAuthUsageFetcherTests {
     }
 
     @Test
+    func `a full day cooldown survives being saved and read back`() {
+        ClaudeOAuthUsageRateLimitGate.resetForTesting()
+        defer { ClaudeOAuthUsageRateLimitGate.resetForTesting() }
+
+        for step in 0..<1000 {
+            let now = Date(timeIntervalSinceReferenceDate: 819_800_000 + Double(step) * 0.7123)
+            let retryAfter = ServerTime.retryDate(.distantFuture, now: now)
+            ClaudeOAuthUsageRateLimitGate.recordRateLimit(retryAfter: retryAfter, now: now)
+            guard ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(now: now) != nil else {
+                Issue.record("cooldown was dropped at step \(step)")
+                return
+            }
+        }
+    }
+
+    @Test
     func `an impossible saved cooldown is ignored and removed`() {
         ClaudeOAuthUsageRateLimitGate.resetForTesting()
         defer { ClaudeOAuthUsageRateLimitGate.resetForTesting() }
