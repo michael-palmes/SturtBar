@@ -36,8 +36,7 @@ extension CostUsageScanner {
             let isEmpty = cache.lastScanUnixMs == 0 && cache.files.isEmpty && cache.days.isEmpty
             return isEmpty ? .unchanged : .needsFullScan
         }
-        let overlaps = range.scanSinceKey <= cachedUntil
-        if !overlaps || range.scanSinceKey < cachedSince || range.scanUntilKey < cachedUntil { return .needsFullScan }
+        if range.scanSinceKey < cachedSince || range.scanUntilKey < cachedUntil { return .needsFullScan }
         return range.scanSinceKey == cachedSince && range.scanUntilKey == cachedUntil ? .unchanged : .movedForward
     }
 

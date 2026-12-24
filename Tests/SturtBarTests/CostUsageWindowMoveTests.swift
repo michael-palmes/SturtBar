@@ -121,16 +121,16 @@ struct CostUsageWindowMoveTests {
         }
     }
 
-    @Test(arguments: WindowMoveLogs.Lane.allCases, ["1483", "3112"])
-    func `a cache saved under another calendar matches a full scan`(lane: WindowMoveLogs.Lane, year: String) throws {
+    @Test(arguments: WindowMoveLogs.Lane.allCases, [-543, 0, 543])
+    func `a cache saved under another calendar matches a full scan`(lane: WindowMoveLogs.Lane, years: Int) throws {
         let logs = try WindowMoveLogs(lane: lane)
         defer { logs.cleanup() }
         try logs.write("a", (-20...0).map { logs.line("a\($0)", day: $0, tokens: 1000) }, at: 0)
         _ = try logs.scan(day: 0)
-        try logs.changeSavedYear(to: year)
+        try logs.moveCacheToAnotherCalendar(years: years)
 
-        try logs.expectMatchesFullScan(day: 0)
-        #expect(try logs.scan(day: 0).summary?.totalInputTokens == 21000)
+        try logs.expectMatchesFullScan(day: 1)
+        #expect(try logs.scan(day: 1).summary?.totalInputTokens == 21000)
     }
 
     @Test(arguments: WindowMoveLogs.Lane.allCases)
@@ -535,11 +535,15 @@ final class WindowMoveLogs {
         try JSONSerialization.data(withJSONObject: cache).write(to: url)
     }
 
-    func changeSavedYear(to year: String) throws {
+    func moveCacheToAnotherCalendar(years: Int) throws {
         let url = CostUsageCacheIO.cacheFileURL(cacheRoot: self.cacheRoot, provider: self.provider)
         let saved = try String(contentsOf: url, encoding: .utf8)
-        let altered = saved.replacingOccurrences(of: "\"2026-", with: "\"\(year)-")
-        try #require(altered != saved)
+        let calendar = "\"calendarIdentifier\":\"\(CostUsageCacheIO.currentCalendarIdentifier)\""
+        try #require(saved.contains(calendar) && saved.contains("\"2026-03-10\""))
+        let altered = saved
+            .replacingOccurrences(of: calendar, with: "\"calendarIdentifier\":\"other\"")
+            .replacingOccurrences(of: "\"2026-03-10\"", with: "\"2026-03-09\"")
+            .replacingOccurrences(of: "\"2026-", with: "\"\(2026 + years)-")
         try Data(altered.utf8).write(to: url)
     }
 

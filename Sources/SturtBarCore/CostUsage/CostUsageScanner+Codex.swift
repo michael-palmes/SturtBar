@@ -299,6 +299,7 @@ extension CostUsageScanner {
         var cache = CostUsageCacheIO.load(cacheRoot: options.cacheRoot, provider: .codex)
         let loadedCache = cache
         cache.timeZoneIdentifier = TimeZone.current.identifier
+        cache.calendarIdentifier = CostUsageCacheIO.currentCalendarIdentifier
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 
         let refreshMs = Int64(max(0, options.refreshMinIntervalSeconds) * 1000)
