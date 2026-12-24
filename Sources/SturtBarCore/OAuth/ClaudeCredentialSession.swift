@@ -12,6 +12,8 @@ actor ClaudeCredentialSession {
             ClaudeOAuthCredentialsStore.commitRecord($0, binding: $1)
         }
 
+        var remove: @Sendable () -> Void = { ClaudeOAuthCredentialsStore.removeStoredCopy() }
+
         var fresh: @Sendable (Bool, Bool) throws -> ClaudeOAuthCredentialRecord = {
             try ClaudeOAuthCredentialsStore.loadFreshRecord(includeFile: $0, allowPrompt: $1)
         }
@@ -29,6 +31,12 @@ actor ClaudeCredentialSession {
     private var legacyCache: ClaudeCachedCredential?
     private var pending = false
     private var lastFreshAttempt: Date?
+    /// A file left by a previous account stays excluded in memory after `reset` drops the binding.
+    private var retainedExclusion: String?
+
+    private var excludedFile: String? {
+        self.binding?.excludedFile ?? self.retainedExclusion
+    }
 
     init(operations: Operations = Operations(), metadata: ClaudeAccountMetadata = ClaudeAccountMetadata()) {
         self.operations = operations
@@ -41,6 +49,21 @@ actor ClaudeCredentialSession {
 
     func currentGeneration() -> UUID {
         self.generation
+    }
+
+    /// Deletes SturtBar's stored copy and starts over, as on a first launch.
+    func reset() {
+        self.initialise()
+        self.retainedExclusion = self.excludedFile
+        self.operations.remove()
+        self.binding = nil
+        self.baseline = nil
+        self.legacyCache = nil
+        self.checkedAt = nil
+        self.lastFreshAttempt = nil
+        self.pending = false
+        self.initialised = false
+        self.generation = UUID()
     }
 
     func load(
@@ -87,8 +110,9 @@ actor ClaudeCredentialSession {
                 }
                 let binding = ClaudeCredentialBinding(
                     observation: after,
-                    excludedFile: self.canReadCredentialsFile(after) ? nil : self.binding?.excludedFile)
+                    excludedFile: self.canReadCredentialsFile(after) ? nil : self.excludedFile)
                 self.binding = binding
+                self.retainedExclusion = nil
                 self.operations.commit(record, binding)
                 self.legacyCache = nil
                 self.pending = false
@@ -133,7 +157,7 @@ actor ClaudeCredentialSession {
     }
 
     private func canReadCredentialsFile(_ observation: ClaudeCredentialObservation) -> Bool {
-        guard let excludedFile = self.binding?.excludedFile else { return true }
+        guard let excludedFile = self.excludedFile else { return true }
         return observation.fileAvailable && observation.file != excludedFile
     }
 
@@ -208,7 +232,7 @@ actor ClaudeCredentialSession {
         if newChange {
             self.generation = UUID()
         }
-        var excludedFile = self.binding?.excludedFile
+        var excludedFile = self.excludedFile
         if newChange, observation.fileAvailable, old?.file == observation.file { excludedFile = observation.file }
         if let legacy = self.legacyCache, let modified = observation.fileModification, modified <= legacy.storedAt {
             excludedFile = observation.file

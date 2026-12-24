@@ -148,6 +148,7 @@ import SturtBarCore
         // Deferred launch work: cached state first, then the scheduler + startup fetch. The
         // update consent ask waits until the launch fetch settles so it never delays first data.
         Task(priority: .utility) {
+            store.removeClaudeCredentialsIfDisabled()
             await store.loadPersistedState()
             scheduler.start(interval: settings.refreshFrequency.interval)
             await store.refresh(trigger: .launch)

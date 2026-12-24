@@ -1508,6 +1508,14 @@ public enum ClaudeOAuthCredentialsStore {
         return .found(trimmed)
     }
 
+    /// Provider-disable path: unlike `clearCachedToken`, nothing survives, not even the account binding.
+    static func removeStoredCopy() {
+        self.writeMemoryCache(record: nil, timestamp: nil)
+        KeychainCacheStore.clear(key: self.cacheKey)
+        self.saveFileFingerprint(nil)
+        self.saveClaudeKeychainFingerprint(nil)
+    }
+
     private static func clearCachedToken() {
         switch self.loadCacheEntry() {
         case let .found(entry) where entry.binding != nil:

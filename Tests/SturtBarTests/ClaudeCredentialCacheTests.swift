@@ -128,6 +128,29 @@ struct ClaudeCredentialCacheTests {
         }
     }
 
+    @Test
+    func `removing the stored copy clears the token, the binding and both fingerprints`() throws {
+        let fingerprints = ClaudeOAuthCredentialsStore.ClaudeKeychainFingerprintStore(
+            fingerprint: .init(modifiedAt: 1, createdAt: 1, persistentRefHash: "fixture"))
+        try ClaudeOAuthCredentialsStore.withClaudeKeychainFingerprintStoreOverrideForTesting(fingerprints) {
+            try self.withIsolatedStorage { file in
+                try Data(Self.fullRecord.utf8).write(to: file)
+                _ = try ClaudeOAuthCredentialsStore.loadForUsage(environment: [:])
+                ClaudeOAuthCredentialsStore.bindCache(Self.binding)
+                #expect(self.storedEntry()?.binding != nil)
+                #expect(ClaudeOAuthCredentialsStore.invalidateCacheIfCredentialsFileChanged() == false)
+                try FileManager.default.removeItem(at: file)
+
+                ClaudeOAuthCredentialsStore.removeStoredCopy()
+
+                #expect(self.storedEntry() == nil)
+                #expect(fingerprints.fingerprint == nil)
+                #expect(ClaudeOAuthCredentialsStore.hasCachedCredentials(environment: [:]) == false)
+                #expect(ClaudeOAuthCredentialsStore.invalidateCacheIfCredentialsFileChanged() == false)
+            }
+        }
+    }
+
     private static let fullRecord = """
     {"claudeAiOauth":{"accessToken":"token-full","refreshToken":"refresh-full","expiresAt":4102444800000,
     "scopes":["user:profile","user:inference"],"rateLimitTier":"default_claude_max_20x","subscriptionType":"max"},

@@ -81,7 +81,7 @@ struct CodexUsageClientTests {
 
 struct ClaudeUsageClientCancelTests {
     @Test
-    func `cancelInFlight interrupts the running fetch`() async throws {
+    func `removing the stored credentials interrupts the running fetch`() async throws {
         let client = ClaudeUsageClient(fetchOperation: { _, _ in
             try await Task.sleep(for: .seconds(300))
             return makeUsageSnapshot(primaryUsedPercent: 62, secondaryUsedPercent: nil, updatedAt: .init())
@@ -91,7 +91,7 @@ struct ClaudeUsageClientCancelTests {
             try await client.fetch(interaction: .background)
         }
         try await Task.sleep(for: .milliseconds(50))
-        await client.cancelInFlight()
+        await client.removeStoredCredentials()
 
         do {
             _ = try await fetchTask.value
