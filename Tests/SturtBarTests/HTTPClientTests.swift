@@ -13,6 +13,94 @@ struct HTTPClientConfigurationTests {
         #expect(configuration.timeoutIntervalForResource == 90)
         #expect(configuration.waitsForConnectivity == false)
     }
+
+    @Test
+    func `default configuration keeps responses and cookies off disk`() {
+        let configuration = HTTPClient.defaultConfiguration()
+        #expect(configuration.urlCache == nil)
+        #expect(configuration.httpCookieStorage !== HTTPCookieStorage.shared)
+        #expect(configuration.urlCredentialStorage !== URLCredentialStorage.shared)
+    }
+
+    @Test
+    func `the shared cache is replaced with one that stores nothing`() {
+        HTTPClient.disableSharedDiskCache()
+        #expect(URLCache.shared.diskCapacity == 0)
+        #expect(URLCache.shared.memoryCapacity == 0)
+    }
+}
+
+// MARK: - Retired web storage tests
+
+@Suite("HTTPClient retired web storage")
+struct HTTPClientRetiredWebStorageTests {
+    private static let bundleIdentifier = "com.example.sturtbar-tests"
+
+    private func makeLibrary() throws -> URL {
+        let library = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sturtbar-web-storage-tests-\(UUID().uuidString)", isDirectory: true)
+        for path in [
+            "Caches/\(Self.bundleIdentifier)/Cache.db",
+            "Caches/\(Self.bundleIdentifier)/Cache.db-shm",
+            "Caches/\(Self.bundleIdentifier)/Cache.db-wal",
+            "Caches/\(Self.bundleIdentifier)/unrelated/entry",
+            "Caches/\(Self.bundleIdentifier)/fsCachedData/entry",
+            "Caches/SturtBar/cost-usage/claude.json",
+            "Caches/com.example.other/Cache.db",
+            "HTTPStorages/\(Self.bundleIdentifier).binarycookies",
+            "HTTPStorages/com.example.other.binarycookies",
+        ] {
+            let url = library.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try Data("fixture".utf8).write(to: url)
+        }
+        return library
+    }
+
+    private func exists(_ path: String, in library: URL) -> Bool {
+        FileManager.default.fileExists(atPath: library.appendingPathComponent(path).path)
+    }
+
+    @Test
+    func `removes only this app's cache and cookies`() throws {
+        let library = try self.makeLibrary()
+        defer { try? FileManager.default.removeItem(at: library) }
+
+        HTTPClient.removeRetiredWebStorage(bundleIdentifier: Self.bundleIdentifier, libraryDirectory: library)
+
+        for name in ["Cache.db", "Cache.db-shm", "Cache.db-wal", "fsCachedData"] {
+            #expect(!self.exists("Caches/\(Self.bundleIdentifier)/\(name)", in: library))
+        }
+        #expect(self.exists("Caches/\(Self.bundleIdentifier)/unrelated/entry", in: library))
+        #expect(!self.exists("HTTPStorages/\(Self.bundleIdentifier).binarycookies", in: library))
+        #expect(self.exists("Caches/SturtBar/cost-usage/claude.json", in: library))
+        #expect(self.exists("Caches/com.example.other/Cache.db", in: library))
+        #expect(self.exists("HTTPStorages/com.example.other.binarycookies", in: library))
+    }
+
+    @Test
+    func `is a no-op when nothing is left to remove`() throws {
+        let library = try self.makeLibrary()
+        defer { try? FileManager.default.removeItem(at: library) }
+
+        HTTPClient.removeRetiredWebStorage(bundleIdentifier: Self.bundleIdentifier, libraryDirectory: library)
+        HTTPClient.removeRetiredWebStorage(bundleIdentifier: Self.bundleIdentifier, libraryDirectory: library)
+
+        #expect(self.exists("Caches/SturtBar/cost-usage/claude.json", in: library))
+    }
+
+    @Test(arguments: [nil, ""])
+    func `leaves everything alone without a bundle identifier`(bundleIdentifier: String?) throws {
+        let library = try self.makeLibrary()
+        defer { try? FileManager.default.removeItem(at: library) }
+
+        HTTPClient.removeRetiredWebStorage(bundleIdentifier: bundleIdentifier, libraryDirectory: library)
+
+        #expect(self.exists("Caches/\(Self.bundleIdentifier)/Cache.db", in: library))
+        #expect(self.exists("HTTPStorages/\(Self.bundleIdentifier).binarycookies", in: library))
+    }
 }
 
 // MARK: - HTTPRetryPolicy.delaySeconds tests

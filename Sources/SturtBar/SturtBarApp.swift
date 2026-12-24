@@ -50,6 +50,8 @@ import SturtBarCore
         NSApp.setActivationPolicy(.accessory)
 
         ClaudeOAuthCredentialsStore.removeRetiredRefreshState()
+        HTTPClient.disableSharedDiskCache()
+        Task.detached(priority: .utility) { HTTPClient.removeRetiredWebStorage() }
 
         // Keychain prompt UX: must be installed before anything can trigger a keychain read.
         KeychainPromptCoordinator.install()

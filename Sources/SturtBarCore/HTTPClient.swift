@@ -165,6 +165,8 @@ extension HTTPTransport {
 public final class HTTPClient: HTTPTransport, Sendable {
     public static let shared = HTTPClient(session: HTTPClient.sharedSession())
 
+    private static let log = SturtBarLog.logger("http-client")
+
     private let session: URLSession
 
     public init(session: URLSession? = nil) {
@@ -172,11 +174,38 @@ public final class HTTPClient: HTTPTransport, Sendable {
     }
 
     static func defaultConfiguration() -> URLSessionConfiguration {
-        let configuration = URLSessionConfiguration.default
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 90
         configuration.waitsForConnectivity = false
+        configuration.urlCache = nil
         return configuration
+    }
+
+    /// Nothing here uses the shared cache; this keeps system frameworks from writing one either.
+    public static func disableSharedDiskCache() {
+        URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
+    }
+
+    public static func removeRetiredWebStorage(
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        libraryDirectory: URL? = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first)
+    {
+        guard let bundleIdentifier, !bundleIdentifier.isEmpty, let libraryDirectory else { return }
+        let retired = [
+            "Caches/\(bundleIdentifier)/Cache.db",
+            "Caches/\(bundleIdentifier)/Cache.db-shm",
+            "Caches/\(bundleIdentifier)/Cache.db-wal",
+            "Caches/\(bundleIdentifier)/fsCachedData",
+            "HTTPStorages/\(bundleIdentifier).binarycookies",
+        ].map { libraryDirectory.appendingPathComponent($0) }
+        for url in retired where FileManager.default.fileExists(atPath: url.path) {
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch {
+                Self.log.warning("Could not remove retired web storage", metadata: ["name": url.lastPathComponent])
+            }
+        }
     }
 
     private static func sharedSession() -> URLSession {
