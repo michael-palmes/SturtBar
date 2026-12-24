@@ -121,6 +121,18 @@ struct CostUsageWindowMoveTests {
         }
     }
 
+    @Test(arguments: WindowMoveLogs.Lane.allCases, ["1483", "3112"])
+    func `a cache saved under another calendar matches a full scan`(lane: WindowMoveLogs.Lane, year: String) throws {
+        let logs = try WindowMoveLogs(lane: lane)
+        defer { logs.cleanup() }
+        try logs.write("a", (-20...0).map { logs.line("a\($0)", day: $0, tokens: 1000) }, at: 0)
+        _ = try logs.scan(day: 0)
+        try logs.changeSavedYear(to: year)
+
+        try logs.expectMatchesFullScan(day: 0)
+        #expect(try logs.scan(day: 0).summary?.totalInputTokens == 21000)
+    }
+
     @Test(arguments: WindowMoveLogs.Lane.allCases)
     func `files changed between scans match a full scan`(lane: WindowMoveLogs.Lane) throws {
         let logs = try WindowMoveLogs(lane: lane)
@@ -521,6 +533,14 @@ final class WindowMoveLogs {
         let earlierKeys: Set = ["mtimeUnixMs", "size", "days", "parsedBytes", "claudeRows"]
         cache["files"] = files.mapValues { file in file.filter { earlierKeys.contains($0.key) } }
         try JSONSerialization.data(withJSONObject: cache).write(to: url)
+    }
+
+    func changeSavedYear(to year: String) throws {
+        let url = CostUsageCacheIO.cacheFileURL(cacheRoot: self.cacheRoot, provider: self.provider)
+        let saved = try String(contentsOf: url, encoding: .utf8)
+        let altered = saved.replacingOccurrences(of: "\"2026-", with: "\"\(year)-")
+        try #require(altered != saved)
+        try Data(altered.utf8).write(to: url)
     }
 
     private var provider: CostUsageCacheProvider {
