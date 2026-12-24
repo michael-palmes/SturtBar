@@ -278,6 +278,50 @@ struct ClaudeOAuthUsageFetcherTests {
                 == Date(timeIntervalSince1970: 1_445_412_480))
     }
 
+    @Test(arguments: ["1e300", "inf", "999999999", "Fri, 31 Dec 9999 23:59:59 GMT"])
+    func `OAuth retry after is capped at one day`(header: String) throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let url = try #require(URL(string: "https://api.anthropic.com/api/oauth/usage"))
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 429,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Retry-After": header]))
+
+        #expect(
+            ClaudeOAuthUsageFetcher._retryAfterDateForTesting(from: response, now: now)
+                == now.addingTimeInterval(24 * 60 * 60))
+    }
+
+    @Test
+    func `a full day cooldown survives being saved and read back`() {
+        ClaudeOAuthUsageRateLimitGate.resetForTesting()
+        defer { ClaudeOAuthUsageRateLimitGate.resetForTesting() }
+
+        for step in 0..<1000 {
+            let now = Date(timeIntervalSinceReferenceDate: 819_800_000 + Double(step) * 0.7123)
+            let retryAfter = ServerTime.retryDate(.distantFuture, now: now)
+            ClaudeOAuthUsageRateLimitGate.recordRateLimit(retryAfter: retryAfter, now: now)
+            guard ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(now: now) != nil else {
+                Issue.record("cooldown was dropped at step \(step)")
+                return
+            }
+        }
+    }
+
+    @Test
+    func `an impossible saved cooldown is ignored and removed`() {
+        ClaudeOAuthUsageRateLimitGate.resetForTesting()
+        defer { ClaudeOAuthUsageRateLimitGate.resetForTesting() }
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let saved = now.addingTimeInterval(10 * 365 * 24 * 60 * 60)
+        ClaudeOAuthUsageRateLimitGate.recordRateLimit(retryAfter: saved, now: now)
+
+        #expect(ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(now: now) == nil)
+        #expect(ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(now: saved.addingTimeInterval(-60)) == nil)
+    }
+
     @Test
     func `200 with garbage JSON throws invalidResponse not networkError`() async throws {
         ClaudeOAuthUsageRateLimitGate.resetForTesting()

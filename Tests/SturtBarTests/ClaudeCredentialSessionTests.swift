@@ -7,6 +7,8 @@ final class CredentialSessionFixture: Sendable {
     struct State {
         var observation = ClaudeCredentialObservation(accountKey: "account-a", keychain: "item-a")
         var binding: ClaudeCredentialBinding?
+        var hasCopy = true
+        var removals = 0
         var token = "token-a"
         var fileToken: String?
         var readFailure = false
@@ -37,10 +39,25 @@ final class CredentialSessionFixture: Sendable {
                 return state.observation
             }
         }
-        operations
-            .cache = { self.state.withLock { ClaudeCachedCredential(binding: $0.binding, storedAt: $0.storedAt) } }
+        operations.cache = {
+            self.state.withLock {
+                $0.hasCopy ? ClaudeCachedCredential(binding: $0.binding, storedAt: $0.storedAt) : nil
+            }
+        }
         operations.bind = { binding in self.state.withLock { $0.binding = binding } }
-        operations.commit = { _, binding in self.state.withLock { $0.binding = binding } }
+        operations.commit = { _, binding in
+            self.state.withLock {
+                $0.binding = binding
+                $0.hasCopy = true
+            }
+        }
+        operations.remove = {
+            self.state.withLock {
+                $0.binding = nil
+                $0.hasCopy = false
+                $0.removals += 1
+            }
+        }
         operations.now = { self.state.withLock { $0.now } }
         operations.fresh = { includeFile, prompt in
             try self.state.withLock { state in
@@ -382,5 +399,43 @@ struct ClaudeCredentialSessionTests {
         fixture.switchTo("a")
         _ = try await fixture.load(session)
         #expect(await session.validateResponse(generation: original, observer: fixture.observer) == false)
+    }
+
+    @Test
+    func `reset deletes the copy and treats the next sign in as the first`() async throws {
+        let fixture = CredentialSessionFixture()
+        let session = fixture.session()
+        _ = try await fixture.load(session)
+        let original = await session.currentGeneration()
+        await session.reset()
+        #expect(fixture.state.withLock { $0.removals } == 1)
+        #expect(fixture.state.withLock { $0.binding } == nil)
+        #expect(await session.currentGeneration() != original)
+        fixture.switchTo("b")
+        let record = try await session.load(force: true, allowPrompt: false, observer: fixture.observer) {
+            CredentialSessionFixture.record("token-b", source: .claudeKeychain)
+        }
+        #expect(record.credentials.accessToken == "token-b")
+        #expect(fixture.state.withLock { $0.events.allSatisfy { !$0.invalidatesUsage } })
+        #expect(fixture.state.withLock { $0.binding?.observation.accountKey } == "account-b")
+    }
+
+    @Test(arguments: [false, true])
+    func `reset keeps a previous account's file excluded`(loadedFirst: Bool) async throws {
+        let fixture = CredentialSessionFixture()
+        fixture.state.withLock {
+            $0.observation.file = "old-file"
+            $0.binding = ClaudeCredentialBinding(observation: $0.observation, excludedFile: "old-file")
+        }
+        let session = fixture.session()
+        if loadedFirst { _ = try await fixture.load(session) }
+        await session.reset()
+        let fileAllowed = Mutex<[Bool]>([])
+        _ = try await session.load(force: true, allowPrompt: false, observer: fixture.observer) {
+            fileAllowed.withLock { $0.append(ClaudeOAuthCredentialsStore.allowsCredentialsFile) }
+            return CredentialSessionFixture.record("token-a", source: .claudeKeychain)
+        }
+        #expect(fileAllowed.withLock { $0 } == [false])
+        #expect(fixture.state.withLock { $0.binding?.excludedFile } == "old-file")
     }
 }

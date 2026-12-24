@@ -118,14 +118,14 @@ enum ClaudeOAuthUsageFetcher {
         else { return nil }
 
         if let seconds = TimeInterval(raw), seconds >= 0 {
-            return now.addingTimeInterval(seconds)
+            return ServerTime.retryDate(now.addingTimeInterval(seconds), now: now)
         }
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss zzz"
-        return formatter.date(from: raw)
+        return formatter.date(from: raw).map { ServerTime.retryDate($0, now: now) }
     }
 }
 

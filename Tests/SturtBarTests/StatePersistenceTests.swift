@@ -29,6 +29,34 @@ struct StatePersistenceTests {
     }
 
     @Test
+    func `an impossible saved reset time is dropped on load`() {
+        let (persistence, directory) = self.makeTempPersistence()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let usage = ProviderUsageSnapshot(
+            primary: RateWindow(
+                usedPercent: 62,
+                windowMinutes: 300,
+                resetsAt: Date(timeIntervalSince1970: 1e300),
+                resetDescription: "saved by an earlier version"),
+            secondary: RateWindow(
+                usedPercent: 30,
+                windowMinutes: 10080,
+                resetsAt: Date(timeIntervalSince1970: 1_750_000_000),
+                resetDescription: "kept"),
+            opus: nil,
+            updatedAt: Date(timeIntervalSince1970: 1_750_000_000),
+            loginMethod: nil)
+        persistence.saveNow(StatePersistence.State(usage: usage, cost: nil, savedAt: Date()))
+
+        let loaded = persistence.loadNow()?.usage
+        #expect(loaded?.primary.usedPercent == 62)
+        #expect(loaded?.primary.resetsAt == nil)
+        #expect(loaded?.primary.resetDescription == nil)
+        #expect(loaded?.secondary == usage.secondary)
+    }
+
+    @Test
     func `nil snapshots round-trip`() {
         let (persistence, directory) = self.makeTempPersistence()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -100,7 +128,7 @@ struct UsageStorePersistenceTests {
         { _, _ in makeUsageSnapshot(primaryUsedPercent: 42) }
 
         await ts.store.refresh(trigger: .manual)
-        // The debounced save (≥5s) has not fired yet; the flush must write it.
+        // The debounced save has not fired yet; the flush must write it.
         #expect(persistence.loadNow() == nil)
 
         ts.store.flushPersistedStateForTermination()

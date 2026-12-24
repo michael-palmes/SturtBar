@@ -79,7 +79,8 @@ extension CostUsageScanner {
                 providerFilter: providerFilter,
                 startOffset: startOffset,
                 checkCancellation: nil,
-                modelsDevCatalog: modelsDevCatalog)) ?? ClaudeParseResult(rows: [], parsedBytes: startOffset)
+                modelsDevCatalog: modelsDevCatalog))
+            ?? ClaudeParseResult(rows: [], parsedBytes: startOffset, validForLaterWindows: false)
     }
 
     static func parseClaudeFileCancellable(
@@ -93,6 +94,7 @@ extension CostUsageScanner {
         let pathRole = Self.claudePathRole(fileURL: fileURL)
         var keyedRows: [ClaudeRowKey: ClaudeUsageRow] = [:]
         var unkeyedRows: [ClaudeUsageRow] = []
+        var validForLaterWindows = true
 
         let maxLineBytes = 512 * 1024
         // Keep the full line so usage at the tail isn't dropped on large tool outputs.
@@ -122,9 +124,15 @@ extension CostUsageScanner {
                                 providerFilter: providerFilter,
                                 modelsDevCatalog: modelsDevCatalog)
                         else { return }
+                        guard row.dayKey <= range.scanUntilKey else {
+                            validForLaterWindows = false
+                            return
+                        }
 
                         if let key = Self.claudeRowKey(row) {
-                            keyedRows[key] = row
+                            if let previous = keyedRows.updateValue(row, forKey: key), previous.dayKey > row.dayKey {
+                                validForLaterWindows = false
+                            }
                         } else {
                             // Older logs omit IDs; treat each line as distinct to avoid dropping usage.
                             unkeyedRows.append(row)
@@ -137,12 +145,12 @@ extension CostUsageScanner {
             // On non-cancellation read error return no rows and reset parsedBytes
             // to startOffset so the next scan retries from the same position,
             // preventing double-counting of any partial rows that were accumulated.
-            return ClaudeParseResult(rows: [], parsedBytes: startOffset)
+            return ClaudeParseResult(rows: [], parsedBytes: startOffset, validForLaterWindows: false)
         }
 
         let rows = keyedRows.keys.sorted().compactMap { keyedRows[$0] } + unkeyedRows
 
-        return ClaudeParseResult(rows: rows, parsedBytes: parsedBytes)
+        return ClaudeParseResult(rows: rows, parsedBytes: parsedBytes, validForLaterWindows: validForLaterWindows)
     }
 
     private static func claudeRow(
@@ -172,8 +180,7 @@ extension CostUsageScanner {
         let isPreliminaryProxyRow = message["stop_reason"] is NSNull && input > 0 && output == 0
             && usage["cache_read_input_tokens"] == nil && usage["cache_creation_input_tokens"] == nil
         if isPreliminaryProxyRow { return nil }
-        guard CostUsageDayRange.isInRange(dayKey: dayKey, since: range.scanSinceKey, until: range.scanUntilKey)
-        else { return nil }
+        guard dayKey >= range.scanSinceKey else { return nil }
 
         let isFast = usage["speed"] as? String == "fast"
         let cost = CostUsagePricing.claudeCostUSD(
@@ -232,19 +239,57 @@ extension CostUsageScanner {
         return .session(sessionId: sessionId, messageId: messageId)
     }
 
-    private static func mergeClaudeRows(existing: [ClaudeUsageRow], delta: [ClaudeUsageRow]) -> [ClaudeUsageRow] {
+    private static func mergeClaudeRows(
+        existing: [ClaudeUsageRow],
+        delta: [ClaudeUsageRow]) -> (rows: [ClaudeUsageRow], validForLaterWindows: Bool)
+    {
         var keyedRows: [ClaudeRowKey: ClaudeUsageRow] = [:]
         var unkeyedRows: [ClaudeUsageRow] = []
+        var validForLaterWindows = true
 
         for row in existing + delta {
             if let key = Self.claudeRowKey(row) {
-                keyedRows[key] = row
+                if let previous = keyedRows.updateValue(row, forKey: key), previous.dayKey > row.dayKey {
+                    validForLaterWindows = false
+                }
             } else {
                 unkeyedRows.append(row)
             }
         }
 
-        return keyedRows.keys.sorted().compactMap { keyedRows[$0] } + unkeyedRows
+        return (keyedRows.keys.sorted().compactMap { keyedRows[$0] } + unkeyedRows, validForLaterWindows)
+    }
+
+    private static func currentCost(of row: ClaudeUsageRow, modelsDevCatalog: ModelsDevCatalog?) -> Double? {
+        CostUsagePricing.claudeCostUSD(
+            model: row.model,
+            inputTokens: row.input,
+            cacheReadInputTokens: row.cacheRead,
+            cacheCreationInputTokens: row.cacheCreate,
+            cacheCreationInputTokens1h: row.cacheCreate1h ?? 0,
+            outputTokens: row.output,
+            pricingDate: row.timestampUnixMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+            isFast: row.isFast ?? false,
+            modelsDevCatalog: modelsDevCatalog)
+    }
+
+    private static func moveClaudeRowsForward(
+        cache: inout CostUsageCache,
+        range: CostUsageDayRange,
+        modelsDevCatalog: ModelsDevCatalog?)
+    {
+        for (path, file) in cache.files {
+            cache.files[path]?.claudeRows = file.claudeRows?.compactMap { row in
+                guard row.dayKey >= range.scanSinceKey else { return nil }
+                let costNanos = Self.currentCost(of: row, modelsDevCatalog: modelsDevCatalog)
+                    .flatMap(CostUsageMath.nanos(fromUSD:))
+                var row = row
+                row.model = CostUsagePricing.normalizeClaudeModel(row.model)
+                row.costNanos = costNanos ?? 0
+                row.costPriced = costNanos != nil
+                return row
+            }
+        }
     }
 
     private static func claudeRowWins(
@@ -321,19 +366,21 @@ extension CostUsageScanner {
     }
 
     private static func makeClaudeFileUsage(
+        url: URL,
         mtimeMs: Int64,
         size: Int64,
-        rows: [ClaudeUsageRow],
-        parsedBytes: Int64?,
-        fileIdentifier: UInt64?) -> CostUsageFileUsage
+        fileIdentifier: UInt64?,
+        parsed: ClaudeParseResult) -> CostUsageFileUsage
     {
-        makeFileUsage(
+        CostUsageFileUsage(
             mtimeUnixMs: mtimeMs,
             size: size,
             days: [:],
-            parsedBytes: parsedBytes,
-            claudeRows: rows,
-            fileIdentifier: fileIdentifier)
+            parsedBytes: parsed.parsedBytes,
+            claudeRows: parsed.rows,
+            fileIdentifier: fileIdentifier,
+            validForLaterWindows: parsed.validForLaterWindows ? true : nil,
+            parsedTailDigest: self.tailDigest(fileURL: url, endOffset: parsed.parsedBytes))
     }
 
     private static let vertexProviderKeys: Set<String> = [
@@ -463,7 +510,7 @@ extension CostUsageScanner {
         var touched: Set<String>
         let range: CostUsageDayRange
         let providerFilter: ClaudeLogProviderFilter
-        let forceFullScan: Bool
+        let window: CacheWindow
         let checkCancellation: CancellationCheck?
         /// models.dev catalog loaded once for the scan; nil means no catalog available.
         let modelsDevCatalog: ModelsDevCatalog?
@@ -472,7 +519,7 @@ extension CostUsageScanner {
             cache: CostUsageCache,
             range: CostUsageDayRange,
             providerFilter: ClaudeLogProviderFilter,
-            forceFullScan: Bool,
+            window: CacheWindow,
             checkCancellation: CancellationCheck?,
             modelsDevCatalog: ModelsDevCatalog? = nil)
         {
@@ -480,7 +527,7 @@ extension CostUsageScanner {
             self.touched = []
             self.range = range
             self.providerFilter = providerFilter
-            self.forceFullScan = forceFullScan
+            self.window = window
             self.checkCancellation = checkCancellation
             self.modelsDevCatalog = modelsDevCatalog
         }
@@ -497,22 +544,20 @@ extension CostUsageScanner {
         let path = url.path
         state.touched.insert(path)
 
-        let cachedFile = state.cache.files[path]
-        let replaced = cachedFile?.fileIdentifier.map { $0 != fileIdentifier } ?? false
-        if let cached = cachedFile,
-           cached.mtimeUnixMs == mtimeMs,
-           cached.size == size,
-           !replaced,
-           !state.forceFullScan
-        {
-            return
-        }
+        let cachedFile = Self.reusableEntry(
+            state.cache.files[path],
+            fileIdentifier: fileIdentifier,
+            window: state.window)
+        if let cached = cachedFile {
+            if cached.mtimeUnixMs == mtimeMs, cached.size == size { return }
 
-        if let cached = cachedFile, !replaced, !state.forceFullScan {
             let startOffset = cached.parsedBytes ?? cached.size
             let canIncremental = size > cached.size && startOffset > 0 && startOffset <= size
                 && cached.claudeRows != nil
-            if canIncremental {
+            if canIncremental,
+               let digest = cached.parsedTailDigest,
+               digest == Self.tailDigest(fileURL: url, endOffset: startOffset)
+            {
                 let delta = try Self.parseClaudeFileCancellable(
                     fileURL: url,
                     range: state.range,
@@ -520,13 +565,17 @@ extension CostUsageScanner {
                     startOffset: startOffset,
                     checkCancellation: state.checkCancellation,
                     modelsDevCatalog: state.modelsDevCatalog)
-                let mergedRows = Self.mergeClaudeRows(existing: cached.claudeRows ?? [], delta: delta.rows)
+                let merged = Self.mergeClaudeRows(existing: cached.claudeRows ?? [], delta: delta.rows)
                 state.cache.files[path] = Self.makeClaudeFileUsage(
+                    url: url,
                     mtimeMs: mtimeMs,
                     size: size,
-                    rows: mergedRows,
-                    parsedBytes: delta.parsedBytes,
-                    fileIdentifier: fileIdentifier)
+                    fileIdentifier: fileIdentifier,
+                    parsed: ClaudeParseResult(
+                        rows: merged.rows,
+                        parsedBytes: delta.parsedBytes,
+                        validForLaterWindows: cached.validForLaterWindows == true
+                            && delta.validForLaterWindows && merged.validForLaterWindows))
                 return
             }
         }
@@ -537,13 +586,12 @@ extension CostUsageScanner {
             providerFilter: state.providerFilter,
             checkCancellation: state.checkCancellation,
             modelsDevCatalog: state.modelsDevCatalog)
-        let usage = Self.makeClaudeFileUsage(
+        state.cache.files[path] = Self.makeClaudeFileUsage(
+            url: url,
             mtimeMs: mtimeMs,
             size: size,
-            rows: parsed.rows,
-            parsedBytes: parsed.parsedBytes,
-            fileIdentifier: fileIdentifier)
-        state.cache.files[path] = usage
+            fileIdentifier: fileIdentifier,
+            parsed: parsed)
     }
 
     // MARK: - Bounded scan (rebuild performance bound)
@@ -637,12 +685,13 @@ extension CostUsageScanner {
     {
         var cache = CostUsageCacheIO.load(cacheRoot: options.cacheRoot)
         let loadedCache = cache
+        cache.timeZoneIdentifier = TimeZone.current.identifier
+        cache.calendarIdentifier = CostUsageCacheIO.currentCalendarIdentifier
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 
         let refreshMs = Int64(max(0, options.refreshMinIntervalSeconds) * 1000)
-        let windowExpanded = Self.requestedWindowExpandsCache(range: range, cache: cache)
-        let shouldRefresh = options.forceRescan
-            || windowExpanded
+        let window = options.forceRescan ? .needsFullScan : Self.cacheWindow(range: range, cache: cache)
+        let shouldRefresh = window != .unchanged
             || refreshMs == 0
             || cache.lastScanUnixMs == 0
             || nowMs - cache.lastScanUnixMs > refreshMs
@@ -663,11 +712,14 @@ extension CostUsageScanner {
             if options.forceRescan {
                 cache = CostUsageCache()
             }
+            if window == .movedForward {
+                Self.moveClaudeRowsForward(cache: &cache, range: range, modelsDevCatalog: modelsDevCatalog)
+            }
             let scanState = ClaudeScanState(
                 cache: cache,
                 range: range,
                 providerFilter: providerFilter,
-                forceFullScan: options.forceRescan || windowExpanded,
+                window: window,
                 checkCancellation: checkCancellation,
                 modelsDevCatalog: modelsDevCatalog)
 
@@ -739,18 +791,7 @@ extension CostUsageScanner {
             var aggregate = repricedCosts[key] ?? ClaudeRepricedCost()
             aggregate.sampleCount += 1
             let isPriced = row.costPriced ?? (row.costNanos > 0)
-            let currentPricingCost = CostUsagePricing.claudeCostUSD(
-                model: row.model,
-                inputTokens: row.input,
-                cacheReadInputTokens: row.cacheRead,
-                cacheCreationInputTokens: row.cacheCreate,
-                cacheCreationInputTokens1h: row.cacheCreate1h ?? 0,
-                outputTokens: row.output,
-                pricingDate: row.timestampUnixMs.map {
-                    Date(timeIntervalSince1970: Double($0) / 1000)
-                },
-                isFast: row.isFast ?? false,
-                modelsDevCatalog: modelsDevCatalog)
+            let currentPricingCost = Self.currentCost(of: row, modelsDevCatalog: modelsDevCatalog)
             let cost: Double? = if isPriced, row.costNanos == 0 {
                 0
             } else if let currentPricingCost {

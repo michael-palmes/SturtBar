@@ -257,6 +257,7 @@ final class UsageStore {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var postSignInRecheckTask: Task<Void, Never>?
     @ObservationIgnored private var credentialWatchTask: Task<Void, Never>?
+    @ObservationIgnored private var credentialRemovalTask: Task<Void, Never>?
     /// Post-sign-in recheck cadence; injectable for tests.
     @ObservationIgnored var postSignInRecheckDelays: [TimeInterval] = [20, 60, 180]
     /// Post-wake credential watch: probe gap and probe count; injectable for tests.
@@ -280,9 +281,9 @@ final class UsageStore {
     /// captures its own token at creation and compares it before clearing the slot, so a stale
     /// completed task never nils a newer task's slot.
     @ObservationIgnored private var pendingSaveGeneration: UInt64 = 0
+    @ObservationIgnored var persistDebounceSeconds: TimeInterval = 5
 
     private static let manualCadenceIntervalSeconds: TimeInterval = 60 * 60
-    private static let persistDebounceSeconds: TimeInterval = 5
     private static let log = SturtBarLog.logger("usage-store")
 
     init(
@@ -508,6 +509,8 @@ final class UsageStore {
     }
 
     private func performRefresh(trigger: RefreshTrigger) async {
+        await self.credentialRemovalTask?.value
+        guard self.settings.claudeProviderEnabled else { return }
         let revision = self.claudeProviderRevision
         self.isRefreshing = true
         defer { if revision == self.claudeProviderRevision { self.isRefreshing = false } }
@@ -717,7 +720,7 @@ final class UsageStore {
 
     /// Settings wiring: a provider toggle either wipes the lane to inert (disable) or kicks one
     /// user-initiated fetch (enable). Wiping covers memory, in-flight work, the quota machine's
-    /// fired-set, and — via the scheduled persist — disk.
+    /// fired-set, Claude's keychain copy and, via the scheduled persist, disk.
     func providerEnabledDidChange(_ provider: UsageProviderKind, enabled: Bool) {
         switch (provider, enabled) {
         case (.claude, true):
@@ -731,8 +734,7 @@ final class UsageStore {
             self.refreshTask?.cancel()
             self.postSignInRecheckTask?.cancel()
             self.credentialWatchTask?.cancel()
-            let client = self.client
-            Task { await client.cancelInFlight() }
+            self.removeClaudeCredentials()
             self.usage = nil
             self.auth = .ok
             self.health = .ok
@@ -774,6 +776,20 @@ final class UsageStore {
         }
         // Recompute here too so the disable path cancels its boundary candidates promptly.
         self.scheduleResetBoundaryRefreshIfNeeded()
+    }
+
+    func removeClaudeCredentialsIfDisabled() {
+        guard !self.settings.claudeProviderEnabled else { return }
+        self.removeClaudeCredentials()
+    }
+
+    private func removeClaudeCredentials() {
+        let client = self.client
+        let previous = self.credentialRemovalTask
+        self.credentialRemovalTask = Task {
+            await previous?.value
+            await client.removeStoredCredentials()
+        }
     }
 
     // MARK: - Cost
@@ -932,9 +948,10 @@ final class UsageStore {
         self.pendingSaveTask?.cancel()
         self.pendingSaveGeneration &+= 1
         let generation = self.pendingSaveGeneration
+        let delay = self.persistDebounceSeconds
         self.pendingSaveTask = Task(priority: .utility) { [weak self] in
             do {
-                try await Task.sleep(for: .seconds(Self.persistDebounceSeconds))
+                try await Task.sleep(for: .seconds(delay))
             } catch {
                 return // superseded by a newer change, or shutting down
             }

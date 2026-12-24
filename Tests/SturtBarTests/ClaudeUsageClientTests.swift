@@ -121,6 +121,52 @@ struct ClaudeUsageClientTests {
         _ = try await user.value
         #expect(await recorder.fetchCount == 1) // no rerun: fresh data satisfied the gesture
     }
+
+    @Test
+    func `the stored copy is removed only after a running fetch has ended`() async {
+        let events = Mutex<[String]>([])
+        let started = TestLatch()
+        let release = TestLatch()
+        let client = ClaudeUsageClient(
+            removeCredentialsOperation: { events.withLock { $0.append("removed") } },
+            fetchOperation: { _, _ in
+                await started.open()
+                await release.wait()
+                events.withLock { $0.append("saved") }
+                return makeUsageSnapshot()
+            })
+
+        let fetch = Task { try await client.fetch(interaction: .background) }
+        await started.wait()
+        let removal = Task { await client.removeStoredCredentials() }
+        for _ in 0..<200 {
+            await Task.yield()
+        }
+        #expect(events.withLock { $0 }.isEmpty)
+        await release.open()
+        await removal.value
+        _ = await fetch.result
+        #expect(events.withLock { $0 } == ["saved", "removed"])
+    }
+
+    @Test
+    func `a cancelled caller never starts a fetch`() async {
+        let recorder = CallRecorder()
+        let client = ClaudeUsageClient(fetchOperation: { interaction, phase in
+            await recorder.recordFetch(interaction: interaction, phase: phase)
+            return makeUsageSnapshot()
+        })
+
+        let fetch = Task {
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+            return try await client.fetch(interaction: .userInitiated)
+        }
+        fetch.cancel()
+        await #expect(throws: CancellationError.self) { try await fetch.value }
+        #expect(await recorder.fetchCount == 0)
+    }
 }
 
 // MARK: - CostScanner

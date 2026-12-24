@@ -39,6 +39,7 @@ actor ClaudeUsageClient {
 
     private let accountKeyOperation: @Sendable () async -> String?
     private let fetchOperation: FetchOperation
+    private let removeCredentialsOperation: @Sendable () async -> Void
     private var inFlight: InFlight?
     private static let log = SturtBarLog.logger("usage-client")
 
@@ -48,15 +49,18 @@ actor ClaudeUsageClient {
         self.fetchOperation = { interaction, phase in
             try await service.fetchUsage(interaction: interaction, phase: phase)
         }
+        self.removeCredentialsOperation = { await service.removeStoredCredentials() }
     }
 
     /// Test seam: injects the fetch implementation directly.
     init(
         accountKeyOperation: @escaping @Sendable () async -> String? = { nil },
+        removeCredentialsOperation: @escaping @Sendable () async -> Void = {},
         fetchOperation: @escaping FetchOperation)
     {
         self.accountKeyOperation = accountKeyOperation
         self.fetchOperation = fetchOperation
+        self.removeCredentialsOperation = removeCredentialsOperation
     }
 
     /// Fetches a usage snapshot, coalescing concurrent callers onto one in-flight fetch.
@@ -96,16 +100,19 @@ actor ClaudeUsageClient {
         await self.accountKeyOperation()
     }
 
-    /// Aborts the in-flight fetch, if any (provider-disable path). The slot self-clears when the
-    /// cancelled task finishes.
-    func cancelInFlight() {
-        self.inFlight?.task.cancel()
+    func removeStoredCredentials() async {
+        while let current = self.inFlight {
+            current.task.cancel()
+            _ = await current.task.result
+        }
+        await self.removeCredentialsOperation()
     }
 
     private func run(
         interaction: Interaction,
         phase: RefreshPhase) async throws -> ProviderUsageSnapshot
     {
+        try Task.checkCancellation()
         let operation = self.fetchOperation
         // The task clears `inFlight` from INSIDE its closure (actor-isolated, runs as part of the
         // task finishing) so the slot is guaranteed empty before the result is observable to any
