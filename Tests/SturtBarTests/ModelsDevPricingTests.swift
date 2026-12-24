@@ -10,6 +10,14 @@ import Testing
 /// and Package.swift was updated to include resources: [.copy("Fixtures")].
 struct ModelsDevPricingTests {
     @Test
+    func `pricing fetch keeps responses off disk`() {
+        let session = URLSessionModelsDevTransport.session
+        #expect(session !== URLSession.shared)
+        #expect(session.configuration.urlCache == nil)
+        #expect(session.configuration.httpCookieStorage !== HTTPCookieStorage.shared)
+    }
+
+    @Test
     func `parses models dev subset`() throws {
         let catalog = try Self.fixtureCatalog()
 

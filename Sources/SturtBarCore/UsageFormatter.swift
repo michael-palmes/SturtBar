@@ -41,7 +41,7 @@ public enum UsageFormatter {
     // MARK: - Reset descriptions
 
     public static func resetCountdownDescription(from date: Date, now: Date = .init()) -> String {
-        let seconds = max(0, date.timeIntervalSince(now))
+        let seconds = min(max(0, date.timeIntervalSince(now)), ServerTime.maximumResetLead)
         if seconds < 1 { return "now" }
 
         let totalMinutes = max(1, Int(ceil(seconds / 60.0)))

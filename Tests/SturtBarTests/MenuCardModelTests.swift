@@ -865,6 +865,12 @@ struct MenuCardModelTests {
         }
     }
 
+    @Test
+    func `an impossible retry time still gives a status line`() {
+        let status = UsageMenuCardView.Model.StatusLine.rateLimited(until: Date(timeIntervalSince1970: 1e300))
+        #expect(status.text(now: Self.now)?.hasPrefix("Rate limited, retries ") == true)
+    }
+
     // MARK: - Weekly-pace exhausted-window guard
 
     /// A fully exhausted weekly window (0% remaining) must produce no pace text or tip — the same
