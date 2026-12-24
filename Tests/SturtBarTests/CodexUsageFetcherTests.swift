@@ -184,6 +184,21 @@ struct CodexUsageFetcherTests {
         }
     }
 
+    @Test(arguments: ["1e300", "inf", "999999999", "Fri, 31 Dec 9999 23:59:59 GMT"])
+    func `429 with an impossible Retry-After is capped at one day`(header: String) async throws {
+        let now = Date()
+        let transport = self.makeTransport(statusCode: 429, headers: ["Retry-After": header])
+
+        do {
+            _ = try await CodexUsageFetcher.fetchUsage(
+                credentials: CodexCredentials(accessToken: "t", accountId: nil),
+                transport: transport)
+            Issue.record("expected rateLimited")
+        } catch let CodexUsageError.rateLimited(retryAfter) {
+            #expect(abs(retryAfter.timeIntervalSince(now) - 24 * 60 * 60) < 5)
+        }
+    }
+
     @Test
     func `429 without Retry-After falls back to five minutes`() async throws {
         let now = Date()

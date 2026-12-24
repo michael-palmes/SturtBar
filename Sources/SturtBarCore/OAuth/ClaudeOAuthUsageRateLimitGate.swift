@@ -18,7 +18,7 @@ enum ClaudeOAuthUsageRateLimitGate {
         }
 
         let blockedUntil = Date(timeIntervalSince1970: raw)
-        guard blockedUntil > now else {
+        guard blockedUntil > now, blockedUntil.timeIntervalSince(now) <= ServerTime.maximumRetryDelay else {
             UserDefaults.standard.removeObject(forKey: self.blockedUntilKey)
             return nil
         }

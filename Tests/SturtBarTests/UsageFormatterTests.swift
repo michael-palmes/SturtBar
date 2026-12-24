@@ -48,6 +48,26 @@ struct UsageFormatterTests {
         #expect(UsageFormatter.usageLine(remaining: 99.6, used: 0.4, showUsed: true) == "<1% used")
     }
 
+    // MARK: - Reset countdown limit
+
+    @Test(arguments: [
+        Date(timeIntervalSince1970: 1e300),
+        Date(timeIntervalSinceReferenceDate: .infinity),
+        Date.distantFuture,
+    ])
+    func `an impossible reset time is held at the limit`(date: Date) {
+        let now = Date(timeIntervalSince1970: 1_710_048_000)
+        let limit = now.addingTimeInterval(ServerTime.maximumResetLead)
+        #expect(UsageFormatter.resetCountdownDescription(from: date, now: now)
+            == UsageFormatter.resetCountdownDescription(from: limit, now: now))
+    }
+
+    @Test
+    func `a reset time that is not a number reads as now`() {
+        let now = Date(timeIntervalSince1970: 1_710_048_000)
+        #expect(UsageFormatter.resetCountdownDescription(from: Date(timeIntervalSince1970: .nan), now: now) == "now")
+    }
+
     // MARK: - Updated-ago
 
     @Test

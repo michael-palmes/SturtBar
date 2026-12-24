@@ -23,6 +23,20 @@ public struct RateWindow: Codable, Equatable, Sendable {
         self.nextRegenPercent = nextRegenPercent
     }
 
+    /// Snapshots saved by earlier versions can hold a reset time that cannot be real.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let savedReset = try container.decodeIfPresent(Date.self, forKey: .resetsAt)
+        let resetsAt = ServerTime.resetDate(savedReset, now: Date())
+        let description = try container.decodeIfPresent(String.self, forKey: .resetDescription)
+        try self.init(
+            usedPercent: container.decode(Double.self, forKey: .usedPercent),
+            windowMinutes: container.decodeIfPresent(Int.self, forKey: .windowMinutes),
+            resetsAt: resetsAt,
+            resetDescription: savedReset != nil && resetsAt == nil ? nil : description,
+            nextRegenPercent: container.decodeIfPresent(Double.self, forKey: .nextRegenPercent))
+    }
+
     public var remainingPercent: Double {
         max(0, 100 - self.usedPercent)
     }

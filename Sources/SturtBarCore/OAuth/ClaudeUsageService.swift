@@ -462,7 +462,7 @@ public struct ClaudeUsageService: Sendable {
             guard let window,
                   let utilization = window.utilization
             else { return nil }
-            let resetDate = ClaudeOAuthUsageFetcher.parseISO8601Date(window.resetsAt)
+            let resetDate = ServerTime.resetDate(ClaudeOAuthUsageFetcher.parseISO8601Date(window.resetsAt), now: now)
             let resetDescription = resetDate.map(Self.formatResetDate)
             return RateWindow(
                 usedPercent: utilization,
@@ -486,7 +486,7 @@ public struct ClaudeUsageService: Sendable {
             treatAsSpendLimit: treatAsSpendLimit,
             now: now)
 
-        let modelWeeklyWindows = Self.oauthModelWeeklyWindows(from: usage)
+        let modelWeeklyWindows = Self.oauthModelWeeklyWindows(from: usage, now: now)
 
         guard let primary else {
             if let spendLimit = Self.oauthSpendLimitWindow(from: providerCost, extraUsage: usage.extraUsage) {
@@ -495,7 +495,7 @@ public struct ClaudeUsageService: Sendable {
                     primaryWindowKind: .spendLimit,
                     secondary: nil,
                     opus: nil,
-                    extraRateWindows: Self.oauthExtraRateWindows(from: usage),
+                    extraRateWindows: Self.oauthExtraRateWindows(from: usage, now: now),
                     modelWeeklyWindows: modelWeeklyWindows,
                     providerCost: providerCost,
                     updatedAt: now,
@@ -513,7 +513,7 @@ public struct ClaudeUsageService: Sendable {
         if modelWeeklyWindows.contains(where: { $0.title.caseInsensitiveCompare(legacyModelName) == .orderedSame }) {
             modelSpecific = nil
         }
-        let extraRateWindows = Self.oauthExtraRateWindows(from: usage)
+        let extraRateWindows = Self.oauthExtraRateWindows(from: usage, now: now)
 
         return ProviderUsageSnapshot(
             primary: primary,
@@ -568,13 +568,13 @@ public struct ClaudeUsageService: Sendable {
             resetDescription: "\(providerCost.period ?? "Spend limit"): \(used) / \(limit)")
     }
 
-    private static func oauthExtraRateWindows(from usage: OAuthUsageResponse) -> [NamedRateWindow] {
+    private static func oauthExtraRateWindows(from usage: OAuthUsageResponse, now: Date) -> [NamedRateWindow] {
         let definitions: [(id: String, title: String, window: OAuthUsageWindow?)] = [
             (id: "claude-routines", title: "Daily Routines", window: usage.sevenDayRoutines),
         ]
         return definitions.compactMap { definition in
             guard let window = definition.window, let utilization = window.utilization else { return nil }
-            let resetDate = ClaudeOAuthUsageFetcher.parseISO8601Date(window.resetsAt)
+            let resetDate = ServerTime.resetDate(ClaudeOAuthUsageFetcher.parseISO8601Date(window.resetsAt), now: now)
             let resetDescription = resetDate.map(Self.formatResetDate)
             return NamedRateWindow(
                 id: definition.id,
@@ -588,7 +588,7 @@ public struct ClaudeUsageService: Sendable {
     }
 
     /// One window per `weekly_scoped` limit entry; skips unnamed/non-finite entries, collapses duplicate models.
-    private static func oauthModelWeeklyWindows(from usage: OAuthUsageResponse) -> [NamedRateWindow] {
+    private static func oauthModelWeeklyWindows(from usage: OAuthUsageResponse, now: Date) -> [NamedRateWindow] {
         guard let limits = usage.limits else { return [] }
         var seenIDs: Set<String> = []
         return limits.compactMap { limit in
@@ -600,7 +600,7 @@ public struct ClaudeUsageService: Sendable {
             else { return nil }
             let id = "model-weekly-" + title.lowercased().replacingOccurrences(of: " ", with: "-")
             guard seenIDs.insert(id).inserted else { return nil }
-            let resetDate = ClaudeOAuthUsageFetcher.parseISO8601Date(limit.resetsAt)
+            let resetDate = ServerTime.resetDate(ClaudeOAuthUsageFetcher.parseISO8601Date(limit.resetsAt), now: now)
             return NamedRateWindow(
                 id: id,
                 title: title,
