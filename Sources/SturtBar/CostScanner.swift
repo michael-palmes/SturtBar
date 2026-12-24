@@ -40,6 +40,7 @@ actor CostScanner {
 
     private let scanOperation: ScanOperation
     private let refreshPricing: @Sendable (_ now: Date, _ eager: Bool) async -> Void
+    private let removeStoredScanOperation: @Sendable () -> Void
     private let minimumGap: TimeInterval
     private var lastScanStartedAt: Date?
     private var inFlight: Task<CostScanResult, Never>?
@@ -62,6 +63,7 @@ actor CostScanner {
         self.refreshPricing = { now, eager in
             await fetcher.refreshPricingCatalogIfNeeded(now: now, eager: eager)
         }
+        self.removeStoredScanOperation = { fetcher.removeStoredScan() }
         self.minimumGap = minimumGap
     }
 
@@ -76,6 +78,7 @@ actor CostScanner {
         self.refreshPricing = { now, eager in
             await codexFetcher.refreshPricingCatalogIfNeeded(now: now, eager: eager)
         }
+        self.removeStoredScanOperation = { codexFetcher.removeStoredScan() }
         self.minimumGap = minimumGap
     }
 
@@ -83,10 +86,12 @@ actor CostScanner {
     init(
         minimumGap: TimeInterval = defaultMinimumGapSeconds,
         refreshPricing: @escaping @Sendable (_ now: Date, _ eager: Bool) async -> Void = { _, _ in },
+        removeStoredScanOperation: @escaping @Sendable () -> Void = {},
         scanOperation: @escaping ScanOperation)
     {
         self.scanOperation = scanOperation
         self.refreshPricing = refreshPricing
+        self.removeStoredScanOperation = removeStoredScanOperation
         self.minimumGap = minimumGap
     }
 
@@ -95,11 +100,13 @@ actor CostScanner {
     ///   - bypassGate: bypasses the 60s min-gap AND the scanner TTL (manual "refresh now").
     ///   - historyDays: rolling window size (settings.costUsageHistoryDays).
     ///   - includeClaudeDesktopSessions: opt-in Claude Desktop transcript stores; Codex scans ignore it.
+    ///   - fetchesPricing: false while an organisation forces the models.dev price fetch off.
     ///   - now: injected clock for tests.
     func scan(
         bypassGate: Bool,
         historyDays: Int,
         includeClaudeDesktopSessions: Bool = false,
+        fetchesPricing: Bool = true,
         now: Date = Date()) async -> CostScanResult
     {
         if let inFlight = self.inFlight {
@@ -125,7 +132,7 @@ actor CostScanner {
             let signpostState = Signposts.scan.beginInterval("scan", id: signpostID)
             defer { Signposts.scan.endInterval("scan", signpostState) }
 
-            await refreshPricing(now, eagerPricing)
+            if fetchesPricing, !Task.isCancelled { await refreshPricing(now, eagerPricing) }
             do throws(CancellationError) {
                 let snapshot = try await operation(now, bypassGate, historyDays, includeClaudeDesktopSessions)
                 return CostScanResult.scanned(snapshot)
@@ -148,5 +155,15 @@ actor CostScanner {
     /// structured propagation.
     func cancelInFlight() {
         self.inFlight?.cancel()
+    }
+
+    /// Turn-off path: waits for the cancelled scan to end first, so it cannot save its results again.
+    func removeStoredScan() async {
+        while let current = self.inFlight {
+            current.cancel()
+            _ = await current.value
+        }
+        self.removeStoredScanOperation()
+        self.lastScanStartedAt = nil
     }
 }

@@ -66,6 +66,13 @@ enum CostUsageCacheIO {
         self.save(cache: cache, cacheRoot: cacheRoot, provider: provider)
     }
 
+    static func remove(cacheRoot: URL? = nil, provider: CostUsageCacheProvider) {
+        let dir = self.cacheFileURL(cacheRoot: cacheRoot, provider: provider).deletingLastPathComponent()
+        for name in [provider.fileName] + provider.legacyFileNames {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name, isDirectory: false))
+        }
+    }
+
     static func save(cache: CostUsageCache, cacheRoot: URL? = nil, provider: CostUsageCacheProvider = .claude) {
         let url = self.cacheFileURL(cacheRoot: cacheRoot, provider: provider)
         let dir = url.deletingLastPathComponent()

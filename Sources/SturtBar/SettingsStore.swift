@@ -69,8 +69,6 @@ enum RefreshFrequency: String, CaseIterable, Identifiable {
 final class SettingsStore {
     private enum Keys {
         static let refreshFrequency = "sturtbar.refreshFrequency"
-        static let claudeProviderEnabled = "sturtbar.claudeProviderEnabled"
-        static let codexProviderEnabled = "sturtbar.codexProviderEnabled"
         static let menuBarProviderSource = "sturtbar.menuBarProviderSource"
         static let sessionQuotaNotificationsEnabled = "sturtbar.sessionQuotaNotificationsEnabled"
         static let quotaWarningNotificationsEnabled = "sturtbar.quotaWarningNotificationsEnabled"
@@ -80,18 +78,17 @@ final class SettingsStore {
         static let quotaWarningSessionEnabled = "sturtbar.quotaWarningSessionEnabled"
         static let quotaWarningWeeklyEnabled = "sturtbar.quotaWarningWeeklyEnabled"
         static let quotaWarningSoundEnabled = "sturtbar.quotaWarningSoundEnabled"
-        static let costUsageEnabled = "sturtbar.costUsageEnabled"
         static let costUsageHistoryDays = "sturtbar.costUsageHistoryDays"
-        static let claudeDesktopSessionsEnabled = "sturtbar.claudeDesktopSessionsEnabled"
         static let menuBarDisplayMode = "sturtbar.menuBarDisplayMode"
         static let resetTimesShowAbsolute = "sturtbar.resetTimesShowAbsolute"
         static let usageBarsShowUsed = "sturtbar.usageBarsShowUsed"
         static let weeklyWorkWeekPacingEnabled = "sturtbar.weeklyWorkWeekPacingEnabled"
         static let showModelWeeklyLimits = "sturtbar.showModelWeeklyLimits"
-        static let updateChecksEnabled = "sturtbar.updateChecksEnabled"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let managedSource: any ManagedSettingsSource
+    private static let log = SturtBarLog.logger("settings")
 
     /// App wiring (AppDelegate): restart the RefreshScheduler when the cadence changes.
     @ObservationIgnored var onRefreshFrequencyChange: ((RefreshFrequency) -> Void)?
@@ -104,25 +101,64 @@ final class SettingsStore {
     /// App wiring (AppDelegate): start or tear down the update-check lane when the gate flips.
     @ObservationIgnored var onUpdateChecksEnabledChange: ((Bool?) -> Void)?
 
+    // MARK: Managed settings
+
+    /// What the organisation forces. Each setting it covers is its `...Choice` with this applied on top.
+    private(set) var managed: ManagedSettings
+
+    /// Re-reads the forced values; anything newly off gets the same teardown as the person's own switch.
+    func refreshManagedSettings() {
+        let previous = self.managed
+        let latest = ManagedSettings(source: self.managedSource)
+        guard latest != previous else { return }
+        let wasOn = (
+            claude: self.claudeProviderEnabled, codex: self.codexProviderEnabled,
+            cost: self.costUsageEnabled, desktop: self.claudeDesktopSessionsEnabled)
+        self.managed = latest
+        Self.log.notice("Managed settings changed", metadata: ["policy": latest.summary ?? "none"])
+
+        // No callback for a provider coming back: that path may prompt for the Keychain, so the next refresh does it.
+        if wasOn.claude, !self.claudeProviderEnabled { self.onProviderEnabledChange?(.claude, false) }
+        if wasOn.codex, !self.codexProviderEnabled { self.onProviderEnabledChange?(.codex, false) }
+        if (wasOn.cost && !self.costUsageEnabled) || (wasOn.desktop && !self.claudeDesktopSessionsEnabled) {
+            self.onCostSettingsChange?()
+        }
+        if previous.forcesOff(.updateChecks) != latest.forcesOff(.updateChecks) {
+            self.onUpdateChecksEnabledChange?(self.updateChecksEnabled)
+        }
+    }
+
+    /// A locked setting refuses the change and keeps the stored choice for when the policy goes.
+    private func accepts(_ key: ManagedSettingKey) -> Bool {
+        self.refreshManagedSettings()
+        return !self.managed.forcesOff(key)
+    }
+
     // MARK: Providers
 
     // The privacy gate (decision 6): a disabled provider performs no network calls, no file
     // reads, and no background work — UsageStore enforces this; these flags are the source of
     // truth. Claude ships ON, Codex is strictly opt-in (OFF).
 
+    private var claudeProviderChoice: Bool
     var claudeProviderEnabled: Bool {
-        didSet {
-            guard oldValue != self.claudeProviderEnabled else { return }
-            self.defaults.set(self.claudeProviderEnabled, forKey: Keys.claudeProviderEnabled)
-            self.onProviderEnabledChange?(.claude, self.claudeProviderEnabled)
+        get { self.claudeProviderChoice && !self.managed.forcesOff(.claudeProvider) }
+        set {
+            guard self.accepts(.claudeProvider), newValue != self.claudeProviderChoice else { return }
+            self.claudeProviderChoice = newValue
+            self.defaults.set(newValue, forKey: ManagedSettingKey.claudeProvider.rawValue)
+            self.onProviderEnabledChange?(.claude, newValue)
         }
     }
 
+    private var codexProviderChoice: Bool
     var codexProviderEnabled: Bool {
-        didSet {
-            guard oldValue != self.codexProviderEnabled else { return }
-            self.defaults.set(self.codexProviderEnabled, forKey: Keys.codexProviderEnabled)
-            self.onProviderEnabledChange?(.codex, self.codexProviderEnabled)
+        get { self.codexProviderChoice && !self.managed.forcesOff(.codexProvider) }
+        set {
+            guard self.accepts(.codexProvider), newValue != self.codexProviderChoice else { return }
+            self.codexProviderChoice = newValue
+            self.defaults.set(newValue, forKey: ManagedSettingKey.codexProvider.rawValue)
+            self.onProviderEnabledChange?(.codex, newValue)
         }
     }
 
@@ -244,12 +280,20 @@ final class SettingsStore {
 
     // MARK: Cost usage
 
+    private var costUsageChoice: Bool
     var costUsageEnabled: Bool {
-        didSet {
-            guard oldValue != self.costUsageEnabled else { return }
-            self.defaults.set(self.costUsageEnabled, forKey: Keys.costUsageEnabled)
+        get { self.costUsageChoice && !self.managed.forcesOff(.costUsage) }
+        set {
+            guard self.accepts(.costUsage), newValue != self.costUsageChoice else { return }
+            self.costUsageChoice = newValue
+            self.defaults.set(newValue, forKey: ManagedSettingKey.costUsage.rawValue)
             self.onCostSettingsChange?()
         }
+    }
+
+    /// The models.dev price fetch: on with cost tracking, and only an organisation can turn it off.
+    var pricingFetchEnabled: Bool {
+        !self.managed.forcesOff(.pricingFetch)
     }
 
     var costUsageHistoryDays: Int {
@@ -267,12 +311,16 @@ final class SettingsStore {
 
     /// Opt-in: also scan Claude Desktop's local agent transcripts for cost usage. Off by default.
     var claudeDesktopSessionsEnabled: Bool {
-        didSet {
-            guard oldValue != self.claudeDesktopSessionsEnabled else { return }
-            self.defaults.set(self.claudeDesktopSessionsEnabled, forKey: Keys.claudeDesktopSessionsEnabled)
+        get { self.claudeDesktopSessionsChoice && !self.managed.forcesOff(.claudeDesktopSessions) }
+        set {
+            guard self.accepts(.claudeDesktopSessions), newValue != self.claudeDesktopSessionsChoice else { return }
+            self.claudeDesktopSessionsChoice = newValue
+            self.defaults.set(newValue, forKey: ManagedSettingKey.claudeDesktopSessions.rawValue)
             self.onCostSettingsChange?()
         }
     }
+
+    private var claudeDesktopSessionsChoice: Bool
 
     // MARK: Display
 
@@ -309,28 +357,44 @@ final class SettingsStore {
     /// Hard privacy gate for the daily update check. Tri-state: nil = the first-run ask has not
     /// been answered yet (no checks run while undecided), true/false = the user's decision.
     var updateChecksEnabled: Bool? {
-        didSet {
-            guard oldValue != self.updateChecksEnabled else { return }
-            if let value = self.updateChecksEnabled {
-                self.defaults.set(value, forKey: Keys.updateChecksEnabled)
+        get { self.managed.forcesOff(.updateChecks) ? false : self.updateChecksChoice }
+        set {
+            guard self.accepts(.updateChecks), newValue != self.updateChecksChoice else { return }
+            self.updateChecksChoice = newValue
+            if let newValue {
+                self.defaults.set(newValue, forKey: ManagedSettingKey.updateChecks.rawValue)
             } else {
-                self.defaults.removeObject(forKey: Keys.updateChecksEnabled)
+                self.defaults.removeObject(forKey: ManagedSettingKey.updateChecks.rawValue)
             }
-            self.onUpdateChecksEnabledChange?(self.updateChecksEnabled)
+            self.onUpdateChecksEnabledChange?(newValue)
         }
     }
 
+    private var updateChecksChoice: Bool?
+
     // MARK: Init
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, managedSource: any ManagedSettingsSource = ManagedPreferences()) {
         self.defaults = userDefaults
+        self.managedSource = managedSource
+        let managed = ManagedSettings(source: managedSource)
+        self.managed = managed
+        if let summary = managed.summary {
+            Self.log.notice("Managed settings in force", metadata: ["policy": summary])
+        }
+        /// UserDefaults answers with the forced value, so a forced key's stored choice is read past it.
+        func choice(_ key: ManagedSettingKey) -> Bool? {
+            managedSource.forcedValue(for: key) == nil
+                ? userDefaults.object(forKey: key.rawValue) as? Bool
+                : managedSource.personalChoice(for: key)
+        }
 
         self.refreshFrequency = userDefaults.string(forKey: Keys.refreshFrequency)
             .flatMap(RefreshFrequency.init(rawValue:)) ?? .default
 
         // Absent keys reproduce today's Claude-only behavior — no migration needed.
-        self.claudeProviderEnabled = userDefaults.object(forKey: Keys.claudeProviderEnabled) as? Bool ?? true
-        self.codexProviderEnabled = userDefaults.object(forKey: Keys.codexProviderEnabled) as? Bool ?? false
+        self.claudeProviderChoice = choice(.claudeProvider) ?? true
+        self.codexProviderChoice = choice(.codexProvider) ?? false
         self.claudeKeychainPromptsEnabled =
             ClaudeOAuthKeychainPromptPreference.storedMode(userDefaults: userDefaults) != .never
         self.menuBarProviderSource = userDefaults.string(forKey: Keys.menuBarProviderSource)
@@ -359,11 +423,10 @@ final class SettingsStore {
         self.quotaWarningWeeklyEnabled =
             userDefaults.object(forKey: Keys.quotaWarningWeeklyEnabled) as? Bool ?? true
 
-        self.costUsageEnabled = userDefaults.object(forKey: Keys.costUsageEnabled) as? Bool ?? true
+        self.costUsageChoice = choice(.costUsage) ?? true
         self.costUsageHistoryDays = Self.clampedHistoryDays(
             userDefaults.object(forKey: Keys.costUsageHistoryDays) as? Int ?? 30)
-        self.claudeDesktopSessionsEnabled =
-            userDefaults.object(forKey: Keys.claudeDesktopSessionsEnabled) as? Bool ?? false
+        self.claudeDesktopSessionsChoice = choice(.claudeDesktopSessions) ?? false
 
         self.menuBarDisplayMode = userDefaults.string(forKey: Keys.menuBarDisplayMode)
             .flatMap(MenuBarDisplayMode.init(rawValue:)) ?? .default
@@ -374,7 +437,7 @@ final class SettingsStore {
         self.showModelWeeklyLimits =
             userDefaults.object(forKey: Keys.showModelWeeklyLimits) as? Bool ?? true
         // Absent key = undecided: the one-time first-run ask resolves it to true or false.
-        self.updateChecksEnabled = userDefaults.object(forKey: Keys.updateChecksEnabled) as? Bool
+        self.updateChecksChoice = choice(.updateChecks)
     }
 
     private static func clampedHistoryDays(_ raw: Int) -> Int {

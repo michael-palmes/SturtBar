@@ -7,6 +7,10 @@ All notable changes to SturtBar are recorded here.
 - Cost estimates cover Claude Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2 at Anthropic's published rates, including fast mode (twice the standard rate) on Opus 5.6, Fable 5.2 and Mythos 5.2. Turns already in your logs are priced on the next cost scan. Before, these models showed as "no price" unless the models.dev catalogue listed them.
 - Cost estimates cover Codex gpt-6.3-astra, gpt-6.2-astra, gpt-6.2-sol and gpt-6.1-terra at OpenAI's published rates, including the long-context rate above 272K input tokens. Before, they were priced only from the models.dev catalogue, at base rates.
 - Codex gpt-5.6-sol is priced at OpenAI's regular rates again, now that its promotional price has ended. The regular rates apply to every date, so turns from the promotion (21 August to about the end of November) read 25% high on input and 50% high on output for as long as they stay in your history window, which you can set to up to 365 days.
+- Organisations can lock SturtBar's settings with a configuration profile. A profile can force off updates, Claude, Codex, local cost tracking, Claude Desktop sessions and the models.dev price fetch, and can choose the Keychain reader. Locked rows in Settings say "Managed by your organisation". The keys, a sample profile and a schema are in `docs/mdm.md`.
+- Turning off local cost tracking, or a provider, now deletes the scan results SturtBar kept for it, which include project folder paths. If it is already off, they are deleted the next time SturtBar starts. Turning it back on reads your logs again from the start.
+- Switching Codex off during a refresh can no longer let a queued ⌘R send one more request.
+- Switching update checks off during a download no longer leaves the menu stuck on "Downloading Update…".
 
 ## 1.4.3
 

@@ -174,10 +174,13 @@ func makeCodexCostSnapshot(
 // MARK: - Store factory
 
 @MainActor
-func makeTestSettings(suiteName: String) -> SettingsStore {
+func makeTestSettings(
+    suiteName: String,
+    managed: FakeManagedSettings = FakeManagedSettings()) -> SettingsStore
+{
     let defaults = UserDefaults(suiteName: suiteName)!
     defaults.removePersistentDomain(forName: suiteName)
-    return SettingsStore(userDefaults: defaults)
+    return SettingsStore(userDefaults: defaults, managedSource: managed)
 }
 
 /// No-op scanner: returns `.scanned(nil)` instantly and records nothing.
@@ -199,6 +202,7 @@ struct TestStore {
 @MainActor
 func makeTestStore(
     suiteName: String,
+    managed: FakeManagedSettings = FakeManagedSettings(),
     clock: TestClock = TestClock(),
     scanner: CostScanner? = nil,
     codexScanner: CostScanner? = nil,
@@ -207,7 +211,7 @@ func makeTestStore(
     codexFetch: @escaping CodexUsageClient.FetchOperation = { throw CodexUsageError.credentialsMissing },
     fetch: @escaping ClaudeUsageClient.FetchOperation) -> TestStore
 {
-    let settings = makeTestSettings(suiteName: suiteName)
+    let settings = makeTestSettings(suiteName: suiteName, managed: managed)
     let recorder = CallRecorder()
     let client = ClaudeUsageClient(accountKeyOperation: accountKeyOperation, fetchOperation: { interaction, phase in
         await recorder.recordFetch(interaction: interaction, phase: phase)

@@ -260,6 +260,8 @@ Marketing surfaces only (README, landing page, About box). It means exactly what
 - Re-authentication belongs to the CLI. The card's sign-in button writes a small helper script to `~/.sturtbar` and opens it in the user's default terminal; the terminal runs `claude /login` from that folder, so any Claude Code workspace prompt covers only SturtBar's own folder holding that one script. The waiting card's wake button opens `claude` the same way, so Claude Code renews an expired token itself. SturtBar itself never runs the claude CLI and never touches its credential stores.
 - Disabling a provider stops all of its reads and requests and wipes its cached snapshot.
 - Logs are redacted before they are written: emails, tokens, and bearer credentials are masked.
+- Spend scan results stay in `~/Library/Caches/SturtBar`: token counts with their dates, models and session IDs, and the paths of the logs they came from. Turning off local cost tracking deletes them, and turning off a provider deletes that provider's.
+- An organisation can turn features off and lock them with a configuration profile ([docs/mdm.md](../mdm.md)). A profile can never turn a feature on, and SturtBar sends the organisation nothing. A locked setting says "Managed by your organisation", in those words.
 - No telemetry, no analytics, no accounts, no tracking of any kind.
 
 ### 6.3 Every signal sent ashore

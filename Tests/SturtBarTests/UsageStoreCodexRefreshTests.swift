@@ -416,21 +416,24 @@ struct UsageStoreCodexPersistenceTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let savedAt = Date(timeIntervalSince1970: 1_000_000_000)
-        persistence.saveNow(StatePersistence.State(
+        let saved = StatePersistence.State(
             usage: nil,
             codexUsage: makeCodexSnapshot(updatedAt: savedAt),
             cost: nil,
-            savedAt: savedAt))
+            savedAt: savedAt)
+        persistence.saveNow(saved)
 
-        // Disabled (default): the persisted snapshot must NOT appear.
+        // Disabled (default): the persisted snapshot must NOT appear, and must not stay on disk.
         let disabled = makeTestStore(
             suiteName: "sturtbar-codex-seed-disabled",
             persistence: persistence,
             fetch: { _, _ in makeUsageSnapshot() })
         await disabled.store.loadPersistedState()
         #expect(disabled.store.codexUsage == nil)
+        #expect(persistence.loadNow()?.codexUsage == nil)
 
         // Enabled: it seeds, including the staleness baseline.
+        persistence.saveNow(saved)
         let enabled = makeTestStore(
             suiteName: "sturtbar-codex-seed-enabled",
             persistence: persistence,

@@ -25,6 +25,7 @@ final class WindowsController {
     }
 
     func showSettings() {
+        self.settings.refreshManagedSettings()
         let window = self.settingsWindow ?? self.makeSettingsWindow()
         self.settingsWindow = window
         // Recreate the rootView on every show so that @State (e.g. launchAtLogin) is fresh.

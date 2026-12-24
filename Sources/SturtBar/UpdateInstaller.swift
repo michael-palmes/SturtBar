@@ -74,6 +74,7 @@ protocol UpdateInstalling: Sendable {
     func install(
         release: ReleaseInfo,
         onStage: @escaping @Sendable (UpdateInstallStage) -> Void) async -> UpdateInstallResult
+    func removeStagedUpdates()
 }
 
 // MARK: - Installer
@@ -204,7 +205,7 @@ struct UpdateInstaller: UpdateInstalling {
     }
 
     /// Best-effort cleanup of all staged updates; called by the store once an offer is gone.
-    static func removeStagedUpdates() {
+    func removeStagedUpdates() {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return }
         let dir = support

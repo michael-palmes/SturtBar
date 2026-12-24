@@ -442,7 +442,8 @@ extension StatusItemController {
         let item = withObservationTracking {
             UpdateMenuPresentation.item(
                 phase: updateStore.phase,
-                availableVersion: updateStore.availableRelease?.version)
+                availableVersion: updateStore.availableRelease?.version,
+                managedOff: updateStore.isManagedOff)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.armUpdateItemPresentation()
@@ -453,7 +454,7 @@ extension StatusItemController {
     }
 
     /// Install when an offer stands, otherwise a manual check. Manual checks are explicit user
-    /// consent and run even while the daily gate is off; they surface their outcome in an alert.
+    /// consent and run even while the person's daily gate is off; they surface their outcome in an alert.
     @objc private func updateMenuItemAction() {
         guard let updateStore = self.updateStore else { return }
         Task { @MainActor [weak self] in
@@ -491,6 +492,8 @@ extension StatusItemController {
             }
         case let .failed(failure):
             self.presentUpdateAlert(title: "Update check failed", message: failure.userMessage)
+        case .managedOff:
+            self.presentManagedUpdatesAlert()
         }
     }
 
@@ -505,9 +508,17 @@ extension StatusItemController {
             self.presentUpdateAlert(title: "Update ready to install", message: Self.revealMessage(for: reason))
         case let .failed(error):
             self.presentUpdateAlert(title: "Update not installed", message: error.userMessage)
+        case .managedOff:
+            self.presentManagedUpdatesAlert()
         case .busy, .nothingToInstall:
             break
         }
+    }
+
+    private func presentManagedUpdatesAlert() {
+        self.presentUpdateAlert(
+            title: "Updates are managed by your organisation",
+            message: "Your organisation has turned off SturtBar's own update checks and installs.")
     }
 
     static func revealMessage(for reason: UpdateRevealReason) -> String {
