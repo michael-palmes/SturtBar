@@ -1,26 +1,18 @@
+import CryptoKit
 import Foundation
 
 /// Ported from CodexBar's CostUsageScanner+CacheHelpers, trimmed to the Claude
 /// per-file cache (codex cost-cache builders, fingerprints, truncated-prefix
 /// and trace helpers were dropped with the Codex trim).
 extension CostUsageScanner {
-    // MARK: - File cache construction
-
-    static func makeFileUsage(
-        mtimeUnixMs: Int64,
-        size: Int64,
-        days: [String: [String: [Int]]],
-        parsedBytes: Int64?,
-        claudeRows: [ClaudeUsageRow]? = nil,
-        fileIdentifier: UInt64? = nil) -> CostUsageFileUsage
-    {
-        CostUsageFileUsage(
-            mtimeUnixMs: mtimeUnixMs,
-            size: size,
-            days: days,
-            parsedBytes: parsedBytes,
-            claudeRows: claudeRows,
-            fileIdentifier: fileIdentifier)
+    static func tailDigest(fileURL: URL, endOffset: Int64) -> UInt64? {
+        let length = Int(min(endOffset, 4096))
+        guard length > 0, let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: UInt64(endOffset) - UInt64(length))) != nil,
+              let tail = try? handle.read(upToCount: length), tail.count == length
+        else { return nil }
+        return SHA256.hash(data: tail).prefix(8).reduce(0) { $0 << 8 | UInt64($1) }
     }
 
     // MARK: - Cache window helpers
@@ -31,13 +23,34 @@ extension CostUsageScanner {
         }
     }
 
-    static func requestedWindowExpandsCache(range: CostUsageDayRange, cache: CostUsageCache) -> Bool {
+    enum CacheWindow {
+        case unchanged
+        case movedForward
+        case needsFullScan
+    }
+
+    static func cacheWindow(range: CostUsageDayRange, cache: CostUsageCache) -> CacheWindow {
         guard let cachedSince = cache.scanSinceKey,
               let cachedUntil = cache.scanUntilKey
         else {
-            return cache.lastScanUnixMs != 0 || !cache.files.isEmpty || !cache.days.isEmpty
+            let isEmpty = cache.lastScanUnixMs == 0 && cache.files.isEmpty && cache.days.isEmpty
+            return isEmpty ? .unchanged : .needsFullScan
         }
-        return range.scanSinceKey < cachedSince || range.scanUntilKey > cachedUntil
+        if range.scanSinceKey < cachedSince || range.scanUntilKey < cachedUntil { return .needsFullScan }
+        return range.scanSinceKey == cachedSince && range.scanUntilKey == cachedUntil ? .unchanged : .movedForward
+    }
+
+    static func reusableEntry(
+        _ entry: CostUsageFileUsage?,
+        fileIdentifier: UInt64?,
+        window: CacheWindow) -> CostUsageFileUsage?
+    {
+        guard let entry, entry.fileIdentifier == nil || entry.fileIdentifier == fileIdentifier else { return nil }
+        switch window {
+        case .unchanged: return entry
+        case .movedForward: return entry.validForLaterWindows == true ? entry : nil
+        case .needsFullScan: return nil
+        }
     }
 
     static func sortedModelBreakdowns(_ breakdowns: [CostUsageDailyReport.ModelBreakdown])

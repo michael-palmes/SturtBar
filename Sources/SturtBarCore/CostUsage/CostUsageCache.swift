@@ -24,6 +24,10 @@ enum CostUsageCacheProvider {
 }
 
 enum CostUsageCacheIO {
+    static var currentCalendarIdentifier: String {
+        String(describing: Calendar.current.identifier)
+    }
+
     private static func defaultCacheRoot() -> URL {
         let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
         return root.appendingPathComponent("SturtBar", isDirectory: true)
@@ -47,8 +51,9 @@ enum CostUsageCacheIO {
         guard let decoded = try? JSONDecoder().decode(CostUsageCache.self, from: data)
         else { return nil }
         guard decoded.version == 1 else { return nil }
-        // Day keys are local calendar days, so a cache built in another time zone is rebuilt.
+        // Day keys are local calendar days, so a cache built in another time zone or calendar is rebuilt.
         if let zone = decoded.timeZoneIdentifier, zone != TimeZone.current.identifier { return nil }
+        if let calendar = decoded.calendarIdentifier, calendar != self.currentCalendarIdentifier { return nil }
         return decoded
     }
 
@@ -75,7 +80,8 @@ enum CostUsageCacheIO {
         }
 
         var cache = cache
-        cache.timeZoneIdentifier = TimeZone.current.identifier
+        cache.timeZoneIdentifier = cache.timeZoneIdentifier ?? TimeZone.current.identifier
+        cache.calendarIdentifier = cache.calendarIdentifier ?? self.currentCalendarIdentifier
         let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString).json", isDirectory: false)
         let data = (try? JSONEncoder().encode(cache)) ?? Data()
         do {
@@ -107,6 +113,7 @@ struct CostUsageCache: Codable, Equatable {
     var roots: [String: Int64]?
 
     var timeZoneIdentifier: String?
+    var calendarIdentifier: String?
 }
 
 struct CostUsageFileUsage: Codable, Equatable {
@@ -117,4 +124,6 @@ struct CostUsageFileUsage: Codable, Equatable {
     var claudeRows: [CostUsageScanner.ClaudeUsageRow]?
     /// File-system identity; a change means the file was replaced, not appended to.
     var fileIdentifier: UInt64?
+    var validForLaterWindows: Bool?
+    var parsedTailDigest: UInt64?
 }
